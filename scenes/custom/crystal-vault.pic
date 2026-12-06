@@ -144,4 +144,16 @@ sprite "wisp", [
 ], desc: "Luminous cavern wisp"
 npc "vault-wisp", "wisp", 52, 124, "Cavern Wisp", "A shimmering ball of subterranean light drifting gently above the mineral pool.", "'Welcome, seeker! The Golden Crown of Daventry awaits atop the marble pedestal.'", patrol_x: 52, patrol_y: 112, after_flag: "taken:golden-crown", after_dialogue: "'The Vault sings with joy! You have claimed the Golden Crown of Daventry!'"
 
+if flag("taken:golden-crown") || has("golden-crown") {
+  music "O5 L8 C4 E G > C4 < G4 | A4 > C < B > C4 < G4 | F4 A G E4 G F | D4 G B > C2",
+        "O4 L4 E G E E | F F E E | F F E E | G G E2",
+        "O3 L4 C G C G | F G C G | F C C G | G D C2",
+        tempo: 132, title: "Crown of Daventry Fanfare"
+} else {
+  music "O5 L8 A E C E A E B E | > C < E B E A E G E | F C A C G D B D | E B G# B A4 R4",
+        "O4 L4 C E C E | E E C E | F A G B | E G# E2",
+        "O3 L2 A E | A E | F G | E A",
+        tempo: 102, title: "Crystal Vault"
+}
+
 frame

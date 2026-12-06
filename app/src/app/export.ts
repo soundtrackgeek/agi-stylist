@@ -3,6 +3,7 @@ import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
 import { EGA_PALETTE, type RgbPalette } from '../engine/palette.ts';
 import { Playback } from '../engine/playback.ts';
+import { encodeAgiSound, type SceneMusic } from '../engine/sound.ts';
 import { encodeAgiView, type SpriteView } from '../engine/view.ts';
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -79,6 +80,13 @@ export function downloadAgiBinary(ops: readonly Op[], filename: string): EncodeR
 
 export function downloadAgiView(view: SpriteView, filename: string): number {
   const bytes = encodeAgiView(view);
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' });
+  triggerDownload(blob, filename);
+  return bytes.length;
+}
+
+export function downloadAgiSound(music: SceneMusic, filename: string): number {
+  const bytes = encodeAgiSound(music);
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' });
   triggerDownload(blob, filename);
   return bytes.length;

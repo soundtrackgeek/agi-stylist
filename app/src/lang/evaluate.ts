@@ -5,6 +5,7 @@ import type { EgoDir } from '../engine/ego.ts';
 import { PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op, SourceRef } from '../engine/ops.ts';
 import { COLOR_ALIASES, COLOR_NAMES, priorityForY } from '../engine/palette.ts';
+import { parseMmlTrack, type SceneMusic } from '../engine/sound.ts';
 import { createViewFromAscii, type SpriteView } from '../engine/view.ts';
 import type { Arg, Expr, Program, Stmt } from './ast.ts';
 import { PicError, type Diagnostic, type Loc } from './errors.ts';
@@ -103,6 +104,7 @@ export interface CompileResult {
   npcs: RoomNpc[];
   sprites: SpriteView[];
   egoView?: string;
+  music?: SceneMusic;
   /** True when the scene queried adventure state (`flag()` or `has()`), so state changes can alter its visuals. */
   dynamic: boolean;
 }
@@ -147,6 +149,7 @@ export function compileProgram(program: Program, opts: CompileOptions = {}): Com
     npcs: interp.npcs,
     sprites: [...interp.sprites.values()],
     egoView: interp.egoView,
+    music: interp.music,
     dynamic: interp.dynamic,
   };
 }
@@ -205,6 +208,7 @@ class Interpreter {
   readonly npcs: RoomNpc[] = [];
   readonly sprites = new Map<string, SpriteView>();
   egoView?: string;
+  music?: SceneMusic;
   dynamic = false;
   title?: string;
 
@@ -920,6 +924,31 @@ class Interpreter {
         givesName: n.gives_name as string | undefined,
         points,
       });
+      return null;
+    });
+    def('music', (a, n, at) => {
+      arity('music', a, 1, 3, at);
+      for (const k of Object.keys(n)) {
+        if (k !== 'tempo' && k !== 'loop' && k !== 'title') {
+          throw new PicError(`music has no named argument '${k}'`, at);
+        }
+      }
+      const tempo = n.tempo !== undefined ? Math.round(this.num(n.tempo, at, 'music tempo')) : 120;
+      if (tempo < 40 || tempo > 300) throw new PicError(`music tempo must be 40-300 BPM (got ${tempo})`, at);
+      const loop = n.loop !== undefined ? truthy(n.loop) : true;
+      if (n.title !== undefined && typeof n.title !== 'string') throw new PicError('music title must be a string', at);
+      const voices: string[] = [];
+      for (let i = 0; i < a.length; i++) {
+        if (typeof a[i] !== 'string') throw new PicError(`music voice ${i + 1} must be an MML string`, at);
+        const mml = a[i] as string;
+        try {
+          parseMmlTrack(mml, tempo);
+        } catch (err) {
+          throw new PicError(`music voice ${i + 1}: ${(err as Error).message}`, at);
+        }
+        voices.push(mml);
+      }
+      this.music = { voices, tempo, loop, title: n.title as string | undefined };
       return null;
     });
     def('line', (a, n, at) => {

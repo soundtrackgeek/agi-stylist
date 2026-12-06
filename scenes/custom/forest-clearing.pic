@@ -96,4 +96,16 @@ exit 74, 40, 92, 43, "custom/torchlit-keep", 76, 158, "up"
 ego "knight"
 npc "eldrin", "wizard", 104, 150, "Old Wizard", "A bearded sage in star-spangled robes leaning on an oak staff beside the wildflowers.", "'Greetings, adventurer! A tarnished brass key glints beside the grey boulder—claim it and follow the trail north to Torchlit Keep.'", dir: "left", after_flag: "taken:brass-key", after_dialogue: "'Well met! With that brass key in hand, march north up the dirt trail to the Torchlit Keep!'"
 
+if variant == "night" {
+  music "O5 L8 E4 G B A4 G4 | F#4 A G F#4 E4 | E4 G B > C4 < B4 | A4 F# D# E2",
+        "O4 L4 B > E C < B | A B B G | B > E E D | C < B B2",
+        "O3 L4 E B C G | D A E B | E B A E | B F# E2",
+        tempo: 88, title: "Moonlit Clearing"
+} else {
+  music "O5 L8 G4 A B > D4 < B4 | C4 < B A B4 G4 | A4 B > C D4 < B4 | A4 G F# G2",
+        "O4 L8 B4 > C D < B4 G4 | A4 G F# G4 D4 | F#4 G A B4 G4 | F#4 E D D2",
+        "O3 L4 G D G D | C G G D | D A G B | D A G2",
+        tempo: 116, title: "Forest Clearing"
+}
+
 frame

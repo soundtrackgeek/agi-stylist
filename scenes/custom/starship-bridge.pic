@@ -155,4 +155,21 @@ action "use", "console", "You insert the StarCon keycard. The warp drive hums to
 ego "astronaut"
 npc "b33p", "droid", 52, 118, "Service Droid B33P", "A stout StarCon maintenance droid rolling steadily along the bridge deck.", "BEEP-BOOP! 'Captain, warp power is offline! I spotted the StarCon keycard near the right engineering terminal!'", patrol_x: 108, patrol_y: 118, after_flag: "warp-ready", after_dialogue: "BEEP-WOOHOO! 'Warp drive online! All systems green for hyperspace jump!'", sets: "met-droid", points: 2
 
+if flag("warp-ready") {
+  music "O5 L8 C4 G4 E4 C4 | D4 A4 F#4 D4 | E4 B4 G4 E4 | > C4 < G E C2",
+        "O4 L8 G4 > C4 < G4 E4 | A4 > D4 < A4 F#4 | B4 > E4 < B4 G4 | > E4 C < G E2",
+        "O3 L8 C C G C C C G C | D D A D D D A D | E E B E E E B E | C C G C C4 R4",
+        tempo: 144, title: "Hyperspace Jump"
+} else if variant == "alert" {
+  music "O5 L8 C4 F#4 C4 F#4 | E-4 A4 E-4 R4",
+        "O4 L8 F#4 C4 F#4 C4 | A4 E-4 A4 R4",
+        "O3 L8 C C R C C C R C | C C R C G F# E- D",
+        tempo: 148, title: "Red Alert"
+} else {
+  music "O5 L8 E4 B4 A4 G F# | E4 G4 B4 R4 | > C4 < B A G4 F# E | F#4 A4 B2",
+        "O4 L4 B > E C < B | G B > E R | E D C < B | A > D < B2",
+        "O3 L8 E E B E E E B E | E E G E E E B E | C C G C C C G C | D D A D E4 R4",
+        tempo: 124, title: "Starship Arcada Bridge"
+}
+
 frame

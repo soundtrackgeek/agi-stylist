@@ -142,6 +142,7 @@
         <div class="source-head">
           <span id="source-path"></span>
           <button id="ego-toggle" aria-pressed="false" title="Walk Ego around the scene with Arrows/WASD or click (e)" aria-keyshortcuts="e">walk</button>
+          <button id="sound-toggle" aria-pressed="false" title="Toggle Tandy 3-voice music & Sierra SFX (m)" aria-keyshortcuts="m">♪ off</button>
           <button id="tools-toggle" aria-expanded="false" aria-controls="tools-menu" title="View & creation tools: priority, coordinate grid/picker, CRT shader, retro palettes">tools ▾</button>
           <button id="import-btn" title="Import & decompile a Sierra AGI (.agi/.pic) picture or VIEW (.agv) sprite">import</button>
           <input id="import-file" type="file" accept=".agi,.pic,.bin,.agv" hidden />
@@ -179,6 +180,13 @@
                 <option value="cat">Castle Cat</option>
               </select>
             </label>
+            <label class="pop-row pop-field">
+              <span>audio</span>
+              <select id="audio-mode-select" aria-label="Retro audio hardware">
+                <option value="tandy">Tandy 3-Voice</option>
+                <option value="pcspeaker">IBM PC Speaker</option>
+              </select>
+            </label>
           </div>
           <div id="export-menu" class="popover" role="menu" aria-label="Export scene" hidden>
             <button id="export-png" role="menuitem">PNG image (3×)</button>
@@ -186,6 +194,7 @@
             <button id="export-pic" role="menuitem">PicScript (.pic)</button>
             <button id="export-agi" role="menuitem">Sierra AGI (.agi)</button>
             <button id="export-view" role="menuitem">Ego VIEW (.agv)</button>
+            <button id="export-sound" role="menuitem" disabled>AGI SOUND (.ags)</button>
           </div>
         </div>
         <div id="picker-bar" hidden>

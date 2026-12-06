@@ -21,10 +21,11 @@ import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
 import { DISPLAY_PALETTES, PALETTE_IDS, rgbToIndex, type PaletteId } from '../engine/palette.ts';
+import { TandySynth, type AudioHardwareMode, type SceneMusic } from '../engine/sound.ts';
 import { BUILTIN_VIEW_IDS, decodeAgiView, resolveView, type SpriteView } from '../engine/view.ts';
 import { compileProgram, declaredVariants, formatDiagnostic, parse, PicError, type CompileResult } from '../lang/index.ts';
 import { SHOW_AGI_BYTES } from './config.ts';
-import { downloadAgiBinary, downloadAgiView, downloadPicScript, downloadPng, recordReplayWebm } from './export.ts';
+import { downloadAgiBinary, downloadAgiSound, downloadAgiView, downloadPicScript, downloadPng, recordReplayWebm } from './export.ts';
 import { clientToPicCoord, drawPickerOverlay, formatHoverReadout, formatSnippet, type PicPoint, type SnippetKind } from './picker.ts';
 import { LISTED, SCENES, stdlibProgram, type SceneEntry } from './scenes.ts';
 import { Stage } from './sketch.ts';
@@ -81,6 +82,7 @@ const state = {
   sprites: new Map<string, SpriteView>(),
   sceneEgoView: undefined as string | undefined,
   costumeOverride: 'auto',
+  music: undefined as SceneMusic | undefined,
   game: loadSavedGame() as GameState,
   pendingSpawn: null as { sceneId: string; x: number; y: number; dir?: EgoDir } | null,
   pendingLog: null as string | null,
@@ -345,6 +347,7 @@ function loadScene() {
     state.npcs = state.result.npcs;
     state.sprites = new Map(state.result.sprites.map((s) => [s.id, s]));
     state.sceneEgoView = state.result.egoView;
+    state.music = state.result.music;
   } catch (e) {
     if (!(e instanceof PicError)) throw e;
     errors = [e.message];
@@ -358,6 +361,7 @@ function loadScene() {
     state.npcs = [];
     state.sprites = new Map();
     state.sceneEgoView = undefined;
+    state.music = undefined;
     const el = $('source').querySelector<HTMLElement>(`.ln[data-n="${e.loc.line}"]`);
     el?.classList.add('current');
   }
@@ -394,6 +398,8 @@ function loadScene() {
   stage.setItems(state.items, state.game);
   stage.setActors(state.npcs, state.sprites, state.game);
   syncCostumeSelect();
+  syncSoundUi();
+  synth.setMusic(state.music ?? null);
   hideAgiDialog();
   state.hoveredHotspot = undefined;
   state.hoveredNpc = undefined;
@@ -819,30 +825,13 @@ function renderHotspotLayer() {
   }
 }
 
-let audioCtx: AudioContext | null = null;
-function playAgiChime() {
-  try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    audioCtx ??= new Ctx();
-    if (audioCtx.state === 'suspended') void audioCtx.resume();
-    const now = audioCtx.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, i) => {
-      const osc = audioCtx!.createOscillator();
-      const gain = audioCtx!.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(freq, now + i * 0.085);
-      gain.gain.setValueAtTime(0.05, now + i * 0.085);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.085 + 0.14);
-      osc.connect(gain);
-      gain.connect(audioCtx!.destination);
-      osc.start(now + i * 0.085);
-      osc.stop(now + i * 0.085 + 0.15);
-    });
-  } catch {
-    // ignore audio failures in headless/restricted browsers
-  }
+const synth = new TandySynth();
+
+function syncSoundUi() {
+  const btn = $('sound-toggle');
+  btn.setAttribute('aria-pressed', String(synth.enabled));
+  btn.textContent = synth.enabled ? '♪ on' : '♪ off';
+  $<HTMLButtonElement>('export-sound').disabled = !state.music;
 }
 
 function updateParserScore() {
@@ -902,6 +891,7 @@ function refreshDynamicRoom() {
     state.npcs = r.npcs;
     state.sprites = new Map(r.sprites.map((s) => [s.id, s]));
     state.sceneEgoView = r.egoView;
+    state.music = r.music;
     state.finalHash = execute(state.ops).hash();
     stage.replaceFinished(state.ops);
     stage.animations = state.animations;
@@ -912,6 +902,8 @@ function refreshDynamicRoom() {
       stage.ego = state.ego;
     }
     syncCostumeSelect();
+    syncSoundUi();
+    synth.setMusic(state.music ?? null);
     renderHotspotLayer();
     renderEgoStatus();
     if (state.compare) void renderCompare();
@@ -920,7 +912,8 @@ function refreshDynamicRoom() {
   }
 }
 
-function applyParserResult(res: ParserResult) {
+function applyParserResult(res: ParserResult, isTalk = false) {
+  const hadWarp = state.game.flags.has('warp-ready');
   if (res.reset) {
     state.game = createGameState();
     stage.setItems(state.items, state.game);
@@ -930,7 +923,10 @@ function applyParserResult(res: ParserResult) {
     saveGame(state.game);
     if (state.result?.dynamic) refreshDynamicRoom();
   }
-  if (res.scored && res.scored > 0) playAgiChime();
+  if (!hadWarp && state.game.flags.has('warp-ready')) synth.playSfx('warp');
+  else if (res.scored && res.scored > 0) synth.playSfx('score');
+  else if (isTalk) synth.playSfx('talk');
+  else if (res.stateChanged && !res.reset) synth.playSfx('unlock');
   updateParserScore();
   stage.invalidate();
   showAgiDialog(res.title, res.message);
@@ -1099,22 +1095,27 @@ function stepWalkLoop() {
     }
     // Check room exits when Ego actually moved
     if (state.ego.x !== prev.x || state.ego.y !== prev.y) {
+      if (state.ego.step % 4 === 0) synth.playSfx('step');
       const ex = checkExit(state.exits, state.ego, state.game);
       if (ex?.kind === 'blocked') {
         state.ego = { ...prev, dir: state.ego.dir, blocked: 'barrier' };
         state.walkTarget = null;
         heldKeys.clear();
+        synth.playSfx('bump');
         showAgiDialog(currentRoomData().title, ex.message);
       } else if (ex?.kind === 'transition') {
         const idx = SCENES.findIndex((s) => s.id === ex.exit.target);
         if (idx >= 0) {
           state.walkTarget = null;
           heldKeys.clear();
+          synth.playSfx('transition');
           state.pendingSpawn = { sceneId: ex.exit.target, x: ex.exit.spawnX, y: ex.exit.spawnY, dir: ex.exit.dir };
           navigate(idx);
           return;
         }
       }
+    } else if (state.ego.blocked) {
+      synth.playSfx('bump');
     }
     stage.ego = state.ego;
     renderEgoStatus();
@@ -1182,6 +1183,12 @@ $('parser-inv').onclick = () => submitParserCommand('inventory');
 $('ego-toggle').onclick = () => {
   openPopover(null);
   setWalking(!state.walking);
+};
+$('sound-toggle').onclick = () => {
+  const next = !synth.enabled;
+  synth.setEnabled(next);
+  syncSoundUi();
+  if (next && !state.music) synth.playSfx('pickup');
 };
 $('agi-dialog').onclick = (e) => {
   e.stopPropagation();
@@ -1276,7 +1283,7 @@ $('stage').addEventListener('click', (e) => {
   const npcHit = !state.awaitingRasterize && stage.done && state.npcs.length ? findNpcAt(state.npcs, state.game, stage.animTick, pt.x, pt.y, state.sprites) : undefined;
   if (npcHit) {
     state.walkTarget = null;
-    applyParserResult(talkToNpc(npcHit, state.game));
+    applyParserResult(talkToNpc(npcHit, state.game), true);
     return;
   }
   if (state.walking && state.ego) {
@@ -1314,6 +1321,9 @@ $<HTMLSelectElement>('costume-select').onchange = (e) => {
     state.ego.viewId = activeEgoView();
     stage.ego = state.ego;
   }
+};
+$<HTMLSelectElement>('audio-mode-select').onchange = (e) => {
+  synth.mode = (e.target as HTMLSelectElement).value as AudioHardwareMode;
 };
 $('priority-toggle').onclick = () => {
   state.showPriority = !state.showPriority;
@@ -1386,6 +1396,13 @@ $('export-view').onclick = () => {
   const filename = `${view.id}.agv`;
   const bytes = downloadAgiView(view, filename);
   appendLog(`Exported Sierra AGI VIEW ${filename} (${bytes} bytes, ${view.loops.length} loops)`);
+};
+$('export-sound').onclick = () => {
+  openPopover(null);
+  if (!state.music) return;
+  const filename = `${sceneExportStem()}.ags`;
+  const bytes = downloadAgiSound(state.music, filename);
+  appendLog(`Exported Sierra AGI SOUND ${filename} (${bytes} bytes, ${state.music.voices.length} voices, ${state.music.tempo} BPM)`);
 };
 
 function registerImportedScene(slug: string, name: string, source: string, pathLabel: string): number {
@@ -1548,7 +1565,7 @@ window.addEventListener('keydown', (e) => {
     if (low === 't') {
       e.preventDefault();
       const nearNpc = state.ego ? findNpcNearEgo(state.npcs, state.game, stage.animTick, state.ego, 44) : undefined;
-      if (nearNpc) applyParserResult(talkToNpc(nearNpc, state.game));
+      if (nearNpc) applyParserResult(talkToNpc(nearNpc, state.game), true);
       else showAgiDialog('Talk', 'There is no one close enough to talk to.');
       return;
     }
@@ -1588,6 +1605,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'e') $('ego-toggle').click();
   else if (e.key === 'g') $('picker-toggle').click();
   else if (e.key === 'h') $('hotspots-toggle').click();
+  else if (e.key === 'm') $('sound-toggle').click();
   else if (e.key === 't') $('crt-toggle').click();
   else if (e.key === 'Escape') openPopover(null);
 });
@@ -1616,6 +1634,9 @@ declare global {
         inventory: string[];
         egoView: string;
         npcs: string[];
+        hasMusic: boolean;
+        soundEnabled: boolean;
+        audioMode: AudioHardwareMode;
       };
     };
   }
@@ -1640,6 +1661,9 @@ window.__kq = {
     inventory: [...state.game.inventory.keys()],
     egoView: activeEgoView(),
     npcs: state.npcs.map((n) => n.id),
+    hasMusic: !!state.music,
+    soundEnabled: synth.enabled,
+    audioMode: synth.mode,
   }),
 };
 

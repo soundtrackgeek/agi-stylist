@@ -615,4 +615,32 @@ test.describe('adventure dynamic visuals', () => {
     await expect.poll(async () => (await current(page)).egoView).toBe('my-bot');
     await expect(page.locator('#messages')).toContainText('Imported Sierra AGI VIEW my-bot.agv');
   });
+
+  test('toggles Tandy 3-voice / PC Speaker audio and enables AGI SOUND export on scenes with music', async ({ page }) => {
+    await page.goto('/#/scene/custom/starship-bridge?speed=instant');
+    await ready(page, 'custom/starship-bridge');
+    const initial = await current(page);
+    expect(initial.hasMusic).toBe(true);
+    expect(initial.soundEnabled).toBe(false);
+    expect(initial.audioMode).toBe('tandy');
+
+    // Toggle sound on via button & verify audio mode switch in Tools popover
+    await page.click('#sound-toggle');
+    expect((await current(page)).soundEnabled).toBe(true);
+    await expect(page.locator('#sound-toggle')).toHaveText('♪ on');
+
+    await page.click('#tools-toggle');
+    await page.selectOption('#audio-mode-select', 'pcspeaker');
+    expect((await current(page)).audioMode).toBe('pcspeaker');
+    await page.selectOption('#audio-mode-select', 'tandy');
+
+    // AGI SOUND export button is enabled on scenes with music
+    await page.click('#export-toggle');
+    await expect(page.locator('#export-sound')).toBeEnabled();
+
+    // Mute via button
+    await page.click('#sound-toggle');
+    expect((await current(page)).soundEnabled).toBe(false);
+    await expect(page.locator('#sound-toggle')).toHaveText('♪ off');
+  });
 });

@@ -110,6 +110,7 @@ All drawing uses the **current colour**, set with `color`.
 | `ego "view"` | choose Ego's sprite costume for this room: `"knight"`, `"astronaut"`, `"wizard"`, `"guard"`, `"droid"`, `"cat"`, or a custom `sprite` name |
 | `sprite "name", rows [, rows2...]` | define a custom ASCII EGA pixel-art sprite (`.` transparent; `K B G C R M O L D b g c r m Y W` for EGA 0–15) usable by `npc` or `ego` |
 | `npc "id", "view", x,y, "Name", "Desc", "Dialogue"` | interactive room character with priority occlusion & `talk` dialogue; optional `patrol_x:`, `patrol_y:`, `dir:`, `requires:`, `after_flag:`, `after_dialogue:`, `sets:`, `gives:`, `gives_name:`, `points:` |
+| `music v1 [, v2 [, v3]]` | Tandy 3-voice / PC Speaker MML background music (`C-B`, `#`/`-`, `O1-7`, `L1-64`, `R`, `T`, `V`, `<`/`>`); optional `tempo:`, `loop:`, `title:` |
 | `line x,y  x,y ...` | polyline through the points; a single point plots one pixel. Accepts lists of points too: `line pts` |
 | `stroke x,y  x,y ...` | like `line`, but the parts that leave the picture are clipped away (silently) instead of being bent onto the edge. Use it for lines meant to run off-screen, e.g. `stroke arc(...)`. A single point draws a dot (nothing if it is off the picture) |
 | `outline x,y  x,y  x,y ...` | closed polyline (back to the first point). Edges running off the picture are clipped, not clamped, so it is the right way to outline a shape that runs off-screen |
