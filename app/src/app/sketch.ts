@@ -2,6 +2,7 @@ import p5 from 'p5';
 import { compositeEgo, type EgoState } from '../engine/ego.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
+import { EGA_PALETTE, type RgbPalette } from '../engine/palette.ts';
 import { Playback } from '../engine/playback.ts';
 
 // p5's "friendly errors" are a beginner's aid that, in development builds, scans every script on the
@@ -26,7 +27,9 @@ export class Stage {
   private play = new Playback([]);
   private dirty = true;
   private _showPriority = false;
+  private _palette: RgbPalette = EGA_PALETTE;
   private _ego: EgoState | null = null;
+  private p5Canvas: HTMLCanvasElement | null = null;
   opsPerFrame = Infinity;
   paused = false;
   /**
@@ -42,7 +45,8 @@ export class Stage {
       this.p = p;
       p.setup = () => {
         p.pixelDensity(1);
-        p.createCanvas(PIC_WIDTH * 2 * this.scale, PIC_HEIGHT * this.scale).parent(parent);
+        const renderer = p.createCanvas(PIC_WIDTH * 2 * this.scale, PIC_HEIGHT * this.scale).parent(parent);
+        this.p5Canvas = renderer.elt as HTMLCanvasElement;
         p.noSmooth();
         this.img = p.createImage(PIC_WIDTH, PIC_HEIGHT);
         // once, to create img.pixels: each frame rewrites every pixel of it, so reading the image
@@ -54,7 +58,7 @@ export class Stage {
   }
 
   get canvas(): HTMLCanvasElement | null {
-    return this.parent.querySelector('canvas');
+    return this.p5Canvas ?? this.parent.querySelector('canvas');
   }
 
   get framebuffer(): Framebuffer {
@@ -72,6 +76,16 @@ export class Stage {
   set showPriority(v: boolean) {
     if (this._showPriority === v) return;
     this._showPriority = v;
+    this.dirty = true;
+  }
+
+  get palette(): RgbPalette {
+    return this._palette;
+  }
+
+  set palette(v: RgbPalette) {
+    if (this._palette === v) return;
+    this._palette = v;
     this.dirty = true;
   }
 
@@ -151,10 +165,11 @@ export class Stage {
     if (!this.dirty) return;
     this.dirty = false;
     const activeFb = this._showPriority ? this.play.priorityFb : this.play.fb;
-    activeFb.toRGBA(this.img.pixels);
+    const activePalette = this._showPriority ? EGA_PALETTE : this._palette;
+    activeFb.toRGBA(this.img.pixels, activePalette);
     const touched = this.play.touched;
     if (!this._showPriority && this.overlay && !this.done) for (let i = 0; i < touched.length; i++) if (!touched[i]) this.img.pixels[i * 4 + 3] = 0;
-    if (this._ego) compositeEgo(this.img.pixels, this.play.priorityFb, this._ego, this._showPriority);
+    if (this._ego) compositeEgo(this.img.pixels, this.play.priorityFb, this._ego, this._showPriority, this._palette);
     this.img.updatePixels();
     this.p.clear();
     this.p.image(this.img, 0, 0, this.p.width, this.p.height);

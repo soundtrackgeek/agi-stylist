@@ -1,5 +1,5 @@
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from './framebuffer.ts';
-import { EGA_PALETTE, priorityForY } from './palette.ts';
+import { EGA_PALETTE, priorityForY, type RgbPalette } from './palette.ts';
 
 export type EgoDir = 'down' | 'up' | 'left' | 'right';
 
@@ -305,6 +305,7 @@ export function compositeEgo(
   priorityFb: Framebuffer,
   ego: EgoState,
   priorityView = false,
+  palette: RgbPalette = EGA_PALETTE,
 ): void {
   const frame = SPRITES[ego.dir][Math.floor(ego.step / 2) % 2];
   const pri = egoPriority(ego);
@@ -328,7 +329,7 @@ export function compositeEgo(
       if (!priorityView && ego.inWater && row >= 15) continue;
 
       const colorIdx = priorityView ? (row >= EGO_HEIGHT - 2 ? 15 : pri) : CHAR_COLOR[ch];
-      const [r, g, b] = EGA_PALETTE[colorIdx];
+      const [r, g, b] = (priorityView ? EGA_PALETTE : palette)[colorIdx];
       const off = (py * PIC_WIDTH + px) * 4;
       rgba[off] = r;
       rgba[off + 1] = g;

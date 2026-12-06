@@ -1,4 +1,4 @@
-import { EGA_PALETTE, PRIORITY_EMPTY, WHITE } from './palette.ts';
+import { EGA_PALETTE, PRIORITY_EMPTY, WHITE, type RgbPalette } from './palette.ts';
 
 /** Logical AGI picture size. Each logical pixel is displayed twice as wide as it is tall. */
 export const PIC_WIDTH = 160;
@@ -40,10 +40,13 @@ export class Framebuffer {
     this.pixels.fill(c);
   }
 
-  /** RGBA bytes at logical resolution (160×168). */
-  toRGBA<T extends { [index: number]: number }>(out: T = new Uint8ClampedArray(PIC_WIDTH * PIC_HEIGHT * 4) as unknown as T): T {
+  /** RGBA bytes at logical resolution (160×168), using `palette` (defaults to IBM EGA). */
+  toRGBA<T extends { [index: number]: number }>(
+    out: T = new Uint8ClampedArray(PIC_WIDTH * PIC_HEIGHT * 4) as unknown as T,
+    palette: RgbPalette = EGA_PALETTE,
+  ): T {
     for (let i = 0; i < this.pixels.length; i++) {
-      const [r, g, b] = EGA_PALETTE[this.pixels[i]];
+      const [r, g, b] = palette[this.pixels[i]];
       out[i * 4] = r;
       out[i * 4 + 1] = g;
       out[i * 4 + 2] = b;

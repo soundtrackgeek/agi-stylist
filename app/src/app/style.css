@@ -87,6 +87,37 @@ canvas { touch-action: auto !important; }
    reader's place for the next Tab; it isn't a control, and an outline would ring the red frame */
 #stage:focus { outline: none; }
 #stage canvas { image-rendering: pixelated; display: block; position: relative; width: 100% !important; height: 100% !important; }
+#stage.picking { cursor: crosshair; }
+#stage canvas#picker-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; image-rendering: auto; }
+/* CRT monitor shader: crisp scanlines, subtle RGB aperture grille, and phosphor vignette */
+#stage.crt::after {
+  content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.28) 2px 3px),
+    radial-gradient(ellipse at center, rgba(255, 255, 255, 0.04) 45%, rgba(0, 0, 0, 0.42) 100%);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.55);
+}
+#stage.crt.crt-green canvas { filter: drop-shadow(0 0 2px rgba(58, 255, 110, 0.25)); }
+#stage.crt.crt-amber canvas { filter: drop-shadow(0 0 2px rgba(255, 180, 40, 0.25)); }
+/* retro DOS popovers anchored under .source-head (overlay so they never reflow the layout) */
+.popover {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 10;
+  min-width: 248px; padding: 8px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--black); border: 4px double var(--grey); box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.8);
+}
+.pop-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pop-field { justify-content: space-between; color: var(--bright); }
+.pop-field select { flex: 1; min-width: 140px; }
+#export-menu button { text-align: left; width: 100%; }
+#export-menu button:disabled { color: var(--dark-grey); cursor: progress; }
+/* floating picker bar overlaid at the foot of the source pane while picking coordinates */
+#picker-bar {
+  position: absolute; bottom: 6px; left: 6px; right: 6px; z-index: 5;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;
+  padding: 6px 8px; background: var(--black); border-top: 2px solid var(--yellow); color: var(--yellow);
+}
+.picker-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.picker-btns button { padding: 2px 6px; font-size: 14px; line-height: 16px; }
 /* an original picture sits under the (then partly transparent) canvas, stretched to the same frame */
 #original { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 #original.smooth { image-rendering: auto; }
@@ -231,7 +262,7 @@ button.icon { width: var(--ctl); padding: 0; flex: none; }
   .toolbar .check { display: none; }
   #status-compare { display: inline-flex; box-sizing: content-box; height: 16px; padding: 14px 0; margin: -14px 0; order: 1; }
 }
-.source-head { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.source-head { position: relative; display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 #source-path { flex: 1; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a DOS text window: double-ruled, black, grey text; the line being painted is lit in EGA blue */
 #source, #editor { flex: 1; min-height: 0; margin: 0; overflow: auto; background: var(--black); color: var(--fg); border: 6px double var(--grey); padding: 4px 0; font: inherit; line-height: 16px; }

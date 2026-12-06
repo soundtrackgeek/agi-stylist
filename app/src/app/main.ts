@@ -1,11 +1,12 @@
-import { encodeAgiPicture } from '../engine/agi-binary.ts';
 import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoState } from '../engine/ego.ts';
 import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
-import { rgbToIndex } from '../engine/palette.ts';
+import { DISPLAY_PALETTES, PALETTE_IDS, rgbToIndex, type PaletteId } from '../engine/palette.ts';
 import { compileProgram, declaredVariants, formatDiagnostic, parse, PicError, type CompileResult } from '../lang/index.ts';
 import { SHOW_AGI_BYTES } from './config.ts';
+import { downloadAgiBinary, downloadPicScript, downloadPng, recordReplayWebm } from './export.ts';
+import { clientToPicCoord, drawPickerOverlay, formatHoverReadout, formatSnippet, type PicPoint, type SnippetKind } from './picker.ts';
 import { LISTED, SCENES, stdlibProgram, type SceneEntry } from './scenes.ts';
 import { Stage } from './sketch.ts';
 import { openWelcome, welcomeSeen } from './welcome/welcome.ts';
@@ -23,6 +24,11 @@ const state = {
   speed: 'paint' as Speed,
   compare: false,
   showPriority: false,
+  crt: false,
+  palette: 'ega' as PaletteId,
+  picker: false,
+  hoverPoint: null as PicPoint | null,
+  pickedPoints: [] as PicPoint[],
   walking: false,
   ego: null as EgoState | null,
   walkTarget: null as { x: number; y: number } | null,
@@ -302,6 +308,7 @@ function loadScene() {
   setPaused(false);
   stage.load(state.ops);
   if (state.walking) setWalking(false);
+  if (state.picker) clearPickedPoints();
   if (stage.delaysIgnored) {
     $('messages').insertAdjacentHTML('beforeend', `<div class="warning">⚠ too much to hold back for delay blocks: this scene plays in script order</div>`);
     $('messages').tabIndex = 0;
@@ -319,6 +326,9 @@ function routeFor(index: number, variant?: string) {
   if (state.speed !== 'paint') params.set('speed', state.speed);
   if (state.compare) params.set('compare', '1');
   if (state.showPriority) params.set('priority', '1');
+  if (state.crt) params.set('crt', '1');
+  if (state.palette !== 'ega') params.set('palette', state.palette);
+  if (state.picker) params.set('grid', '1');
   const q = params.toString();
   return `#/scene/${SCENES[index].id}${q ? `?${q}` : ''}`;
 }
@@ -354,6 +364,11 @@ function applyRoute() {
   state.showPriority = params.get('priority') === '1';
   stage.showPriority = state.showPriority;
   $('priority-toggle').setAttribute('aria-pressed', String(state.showPriority));
+  const pal = params.get('palette');
+  state.palette = pal && (PALETTE_IDS as readonly string[]).includes(pal) ? (pal as PaletteId) : 'ega';
+  state.crt = params.get('crt') === '1';
+  applyDisplayEffects();
+  setPicker(params.get('grid') === '1', false);
   renderSpeeds();
   loadScene();
   // there used to be a "step" speed: such a link opens paused at the start, ready for +1
@@ -633,7 +648,124 @@ for (const id of ['compare-toggle', 'compare-toggle-status']) {
     void renderCompare();
   };
 }
+function appendLog(msg: string, isError = false) {
+  const box = $('messages');
+  box.insertAdjacentHTML('beforeend', isError ? `<div class="error">✖ ${escapeHtml(msg)}</div>` : `<div>› ${escapeHtml(msg)}</div>`);
+  box.tabIndex = 0;
+  box.scrollTop = box.scrollHeight;
+}
+
+function sceneExportStem(): string {
+  const scene = SCENES[state.index];
+  const slug = scene.id.replace(/\//g, '-');
+  const v = state.result?.variant;
+  const suffix = state.result && state.result.variants.length > 1 && v ? `-${v}` : '';
+  return `${slug}${suffix}`;
+}
+
+function applyDisplayEffects() {
+  stage.palette = DISPLAY_PALETTES[state.palette].colors;
+  $<HTMLSelectElement>('palette-select').value = state.palette;
+  $('crt-toggle').setAttribute('aria-pressed', String(state.crt));
+  const stageEl = $('stage');
+  stageEl.classList.toggle('crt', state.crt);
+  stageEl.classList.toggle('crt-green', state.crt && state.palette === 'green');
+  stageEl.classList.toggle('crt-amber', state.crt && state.palette === 'amber');
+}
+
+function openPopover(which: 'tools' | 'export' | null) {
+  $('tools-menu').hidden = which !== 'tools';
+  $('export-menu').hidden = which !== 'export';
+  $('tools-toggle').setAttribute('aria-expanded', String(which === 'tools'));
+  $('export-toggle').setAttribute('aria-expanded', String(which === 'export'));
+}
+
+let pickerCanvas: HTMLCanvasElement | null = null;
+
+function renderPickerOverlay() {
+  if (!state.picker || !pickerCanvas) return;
+  drawPickerOverlay(pickerCanvas, { hover: state.hoverPoint, points: state.pickedPoints });
+}
+
+function renderPickerStatus() {
+  const n = state.pickedPoints.length;
+  const last = n ? state.pickedPoints[n - 1] : undefined;
+  $('picker-count').textContent = n ? `${n} pt${n === 1 ? '' : 's'} · last (${last!.x},${last!.y})` : 'Click picture to pick points';
+  for (const btn of $('picker-bar').querySelectorAll<HTMLButtonElement>('button[data-snippet]')) {
+    const kind = btn.dataset.snippet as SnippetKind;
+    const min = kind === 'polygon' ? 3 : kind === 'rect' ? 2 : 1;
+    btn.disabled = n < min;
+  }
+  $<HTMLButtonElement>('picker-undo').disabled = n === 0;
+  $<HTMLButtonElement>('picker-clear').disabled = n === 0;
+  if (state.picker && state.hoverPoint) {
+    const { x, y } = state.hoverPoint;
+    const cIdx = stage.framebuffer.get(x, y);
+    const pIdx = stage.priorityFramebuffer.get(x, y);
+    $('stats').textContent = formatHoverReadout(state.hoverPoint, cIdx, pIdx, last);
+  } else if (!state.walking) {
+    const r = state.result;
+    $('stats').textContent = r && SHOW_AGI_BYTES ? `~${estimateAgiBytes(r.ops)} AGI bytes` : '';
+  }
+}
+
+function clearPickedPoints() {
+  state.pickedPoints = [];
+  renderPickerOverlay();
+  renderPickerStatus();
+}
+
+function setPicker(on: boolean, syncUrl = true) {
+  if (on && state.walking) setWalking(false);
+  state.picker = on;
+  state.hoverPoint = null;
+  $('picker-toggle').setAttribute('aria-pressed', String(on));
+  $('picker-bar').hidden = !on;
+  $('stage').classList.toggle('picking', on);
+  if (on) {
+    if (!pickerCanvas) {
+      pickerCanvas = document.createElement('canvas');
+      pickerCanvas.id = 'picker-overlay';
+      pickerCanvas.width = PIC_WIDTH * 4;
+      pickerCanvas.height = PIC_HEIGHT * 2;
+      $('stage').append(pickerCanvas);
+    }
+    renderPickerOverlay();
+  } else {
+    state.pickedPoints = [];
+    pickerCanvas?.remove();
+    pickerCanvas = null;
+  }
+  renderPickerStatus();
+  if (syncUrl) history.replaceState(null, '', routeFor(state.index, state.variant));
+}
+
+function emitSnippet(kind: SnippetKind) {
+  const snippet = formatSnippet(kind, state.pickedPoints);
+  if (!snippet) return;
+  void navigator.clipboard?.writeText(snippet).catch(() => {});
+  if (state.editing) {
+    const ed = $<HTMLTextAreaElement>('editor');
+    const start = ed.selectionStart ?? ed.value.length;
+    const end = ed.selectionEnd ?? start;
+    const prefix = start > 0 && ed.value[start - 1] !== '\n' ? '\n' : '';
+    const insert = `${prefix}${snippet}\n`;
+    ed.value = ed.value.slice(0, start) + insert + ed.value.slice(end);
+    ed.selectionStart = ed.selectionEnd = start + insert.length;
+    ed.focus();
+    appendLog(`Inserted into editor (and copied): ${snippet}`);
+  } else {
+    appendLog(`Copied: ${snippet}`);
+  }
+}
+
 $('welcome-open').onclick = () => openWelcome(() => $('welcome-open').focus());
+$('tools-toggle').onclick = () => openPopover($('tools-menu').hidden ? 'tools' : null);
+$('export-toggle').onclick = () => openPopover($('export-menu').hidden ? 'export' : null);
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target as Element;
+  if (!target.closest('.source-head')) openPopover(null);
+});
 const heldKeys = new Set<string>();
 let walkTimer: number | undefined;
 
@@ -689,6 +821,7 @@ function stepWalkLoop() {
 }
 
 function setWalking(on: boolean) {
+  if (on && state.picker) setPicker(false);
   state.walking = on;
   heldKeys.clear();
   state.walkTarget = null;
@@ -711,41 +844,124 @@ function setWalking(on: boolean) {
   walkTimer = window.setInterval(stepWalkLoop, 55);
 }
 
-$('ego-toggle').onclick = () => setWalking(!state.walking);
-$('stage').addEventListener('click', (e) => {
-  if (!state.walking || !state.ego) return;
+$('ego-toggle').onclick = () => {
+  openPopover(null);
+  setWalking(!state.walking);
+};
+$('stage').addEventListener('pointermove', (e) => {
+  if (!state.picker) return;
   const canvas = stage.canvas;
   if (!canvas) return;
-  const r = canvas.getBoundingClientRect();
-  const x = Math.max(0, Math.min(PIC_WIDTH - 1, Math.floor(((e.clientX - r.left) / r.width) * PIC_WIDTH)));
-  const y = Math.max(0, Math.min(PIC_HEIGHT - 1, Math.floor(((e.clientY - r.top) / r.height) * PIC_HEIGHT)));
-  state.walkTarget = { x, y };
+  const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
+  if (pt?.x === state.hoverPoint?.x && pt?.y === state.hoverPoint?.y) return;
+  state.hoverPoint = pt;
+  renderPickerOverlay();
+  renderPickerStatus();
 });
+$('stage').addEventListener('pointerleave', () => {
+  if (!state.picker || !state.hoverPoint) return;
+  state.hoverPoint = null;
+  renderPickerOverlay();
+  renderPickerStatus();
+});
+$('stage').addEventListener('click', (e) => {
+  const canvas = stage.canvas;
+  if (!canvas) return;
+  const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
+  if (!pt) return;
+  if (state.picker) {
+    state.pickedPoints.push(pt);
+    renderPickerOverlay();
+    renderPickerStatus();
+    return;
+  }
+  if (state.walking && state.ego) {
+    state.walkTarget = pt;
+  }
+});
+$('picker-toggle').onclick = () => setPicker(!state.picker);
+for (const btn of $('picker-bar').querySelectorAll<HTMLButtonElement>('button[data-snippet]')) {
+  btn.onclick = () => emitSnippet(btn.dataset.snippet as SnippetKind);
+}
+$('picker-undo').onclick = () => {
+  state.pickedPoints.pop();
+  renderPickerOverlay();
+  renderPickerStatus();
+};
+$('picker-clear').onclick = clearPickedPoints;
+$('crt-toggle').onclick = () => {
+  state.crt = !state.crt;
+  applyDisplayEffects();
+  history.replaceState(null, '', routeFor(state.index, state.variant));
+};
+$<HTMLSelectElement>('palette-select').onchange = (e) => {
+  state.palette = (e.target as HTMLSelectElement).value as PaletteId;
+  applyDisplayEffects();
+  history.replaceState(null, '', routeFor(state.index, state.variant));
+};
 $('priority-toggle').onclick = () => {
   state.showPriority = !state.showPriority;
   stage.showPriority = state.showPriority;
   $('priority-toggle').setAttribute('aria-pressed', String(state.showPriority));
   history.replaceState(null, '', routeFor(state.index, state.variant));
 };
-$('export-agi').onclick = () => {
+$('export-png').onclick = async () => {
+  openPopover(null);
   if (!state.ops.length) return;
+  const fb = state.showPriority ? stage.priorityFramebuffer : stage.framebuffer;
+  const filename = `${sceneExportStem()}${state.showPriority ? '-priority' : ''}.png`;
+  try {
+    const { width, height } = await downloadPng(fb, filename, {
+      scale: 3,
+      palette: state.showPriority ? DISPLAY_PALETTES.ega.colors : DISPLAY_PALETTES[state.palette].colors,
+      crt: state.crt,
+    });
+    appendLog(`Exported ${filename} (${width}×${height})`);
+  } catch (err) {
+    appendLog((err as Error).message, true);
+  }
+};
+$('export-webm').onclick = async () => {
+  const btn = $<HTMLButtonElement>('export-webm');
+  if (btn.disabled || !state.ops.length) return;
+  const origLabel = btn.textContent ?? 'WebM replay';
+  btn.disabled = true;
+  btn.textContent = 'recording… 0%';
+  const filename = `${sceneExportStem()}${state.showPriority ? '-priority' : ''}.webm`;
+  try {
+    const res = await recordReplayWebm(state.ops, filename, {
+      scale: 2,
+      palette: DISPLAY_PALETTES[state.palette].colors,
+      showPriority: state.showPriority,
+      crt: state.crt,
+      onProgress: (pct) => {
+        btn.textContent = `recording… ${pct}%`;
+      },
+    });
+    appendLog(`Exported ${filename} (${Math.round(res.byteLength / 1024)} KB, ${(res.durationMs / 1000).toFixed(1)}s)`);
+  } catch (err) {
+    appendLog((err as Error).message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
+    openPopover(null);
+  }
+};
+$('export-pic').onclick = () => {
+  openPopover(null);
   const scene = SCENES[state.index];
-  const encoded = encodeAgiPicture(state.ops);
-  const slug = scene.id.replace(/\//g, '-');
-  const v = state.result?.variant;
-  const suffix = state.result && state.result.variants.length > 1 && v ? `-${v}` : '';
-  const filename = `${slug}${suffix}.agi`;
-  const blob = new Blob([encoded.bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const source = state.overrides.get(scene.id) ?? scene.source;
+  const filename = `${scene.id.replace(/\//g, '-')}.pic`;
+  const bytes = downloadPicScript(source, filename);
+  appendLog(`Exported ${filename} (${bytes} bytes)`);
+};
+$('export-agi').onclick = () => {
+  openPopover(null);
+  if (!state.ops.length) return;
+  const filename = `${sceneExportStem()}.agi`;
+  const encoded = downloadAgiBinary(state.ops, filename);
   const tags = [encoded.bakedMode, ...(encoded.hasPriority ? ['priority'] : [])].join(', ');
-  const msg = `Exported ${filename} (${encoded.bytes.length} bytes, ${tags})`;
-  $('messages').insertAdjacentHTML('beforeend', `<div>› ${escapeHtml(msg)}</div>`);
-  $('messages').tabIndex = 0;
+  appendLog(`Exported ${filename} (${encoded.bytes.length} bytes, ${tags})`);
 };
 $('edit').onclick = () => setEditing(!state.editing);
 $('run').onclick = runEditor;
@@ -801,6 +1017,9 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'c') $('compare-toggle').click();
   else if (e.key === 'd') $('priority-toggle').click();
   else if (e.key === 'e') $('ego-toggle').click();
+  else if (e.key === 'g') $('picker-toggle').click();
+  else if (e.key === 't') $('crt-toggle').click();
+  else if (e.key === 'Escape') openPopover(null);
 });
 window.addEventListener('hashchange', applyRoute);
 

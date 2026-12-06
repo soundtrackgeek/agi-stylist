@@ -129,10 +129,45 @@
         <div class="source-head">
           <span id="source-path"></span>
           <button id="ego-toggle" aria-pressed="false" title="Walk Ego around the scene with Arrows/WASD or click (e)" aria-keyshortcuts="e">walk</button>
-          <button id="priority-toggle" aria-pressed="false" title="Toggle AGI priority (depth) screen (d)" aria-keyshortcuts="d">priority</button>
-          <button id="export-agi" title="Download Sierra AGI v2 PICTURE binary (.agi)">.agi</button>
+          <button id="tools-toggle" aria-expanded="false" aria-controls="tools-menu" title="View & creation tools: priority, coordinate grid/picker, CRT shader, retro palettes">tools ▾</button>
+          <button id="export-toggle" aria-expanded="false" aria-controls="export-menu" title="Export PNG, animated WebM replay, PicScript, or Sierra AGI binary">export ▾</button>
           <button id="edit">edit</button>
           <button id="run" hidden>run ▸</button>
+          <div id="tools-menu" class="popover" role="region" aria-label="View and creation tools" hidden>
+            <div class="pop-row">
+              <button id="priority-toggle" aria-pressed="false" title="Toggle AGI priority (depth) screen (d)" aria-keyshortcuts="d">priority</button>
+              <button id="picker-toggle" aria-pressed="false" title="Toggle 10px AGI coordinate grid & point picker (g)" aria-keyshortcuts="g">grid / pick</button>
+              <button id="crt-toggle" aria-pressed="false" title="Toggle CRT scanlines & phosphor vignette (t)" aria-keyshortcuts="t">CRT</button>
+            </div>
+            <label class="pop-row pop-field">
+              <span>palette</span>
+              <select id="palette-select" aria-label="Display palette">
+                <option value="ega">IBM EGA (16)</option>
+                <option value="cga">IBM CGA (4)</option>
+                <option value="c64">C64 Pepto</option>
+                <option value="apple2">Apple IIgs</option>
+                <option value="green">Green CRT (P31)</option>
+                <option value="amber">Amber CRT (P3)</option>
+              </select>
+            </label>
+          </div>
+          <div id="export-menu" class="popover" role="menu" aria-label="Export scene" hidden>
+            <button id="export-png" role="menuitem">PNG image (3×)</button>
+            <button id="export-webm" role="menuitem">WebM replay</button>
+            <button id="export-pic" role="menuitem">PicScript (.pic)</button>
+            <button id="export-agi" role="menuitem">Sierra AGI (.agi)</button>
+          </div>
+        </div>
+        <div id="picker-bar" hidden>
+          <span id="picker-count">Click picture to pick points</span>
+          <span class="picker-btns">
+            <button data-snippet="line" title="Copy/insert line snippet">line</button>
+            <button data-snippet="polygon" title="Copy/insert polygon snippet (3+ pts)">poly</button>
+            <button data-snippet="rect" title="Copy/insert bounding rect snippet (2+ pts)">rect</button>
+            <button data-snippet="fill" title="Copy/insert fill snippet">fill</button>
+            <button id="picker-undo" title="Remove last point">undo</button>
+            <button id="picker-clear" title="Clear picked points">clear</button>
+          </span>
         </div>
         <pre id="source" tabindex="0"></pre>
         <textarea id="editor" spellcheck="false" hidden></textarea>
