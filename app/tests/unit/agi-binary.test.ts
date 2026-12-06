@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AGI_OP, decodeAgiPicture, encodeAgiPicture } from '../../src/engine/agi-binary.ts';
+import { compositeEgo, createEgo, egoPriority, moveEgo } from '../../src/engine/ego.ts';
 import { executeScreens, hasPriorityOps, Painter } from '../../src/engine/execute.ts';
 import type { Op } from '../../src/engine/ops.ts';
 import { PRIORITY_EMPTY, priorityForY } from '../../src/engine/palette.ts';
@@ -240,5 +241,45 @@ describe('AGI v2 PICTURE binary encoder and decoder', () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe('walkable Ego (priority occlusion and control lines)', () => {
+  it('stops at barriers (0/1), detects triggers (2) and water (3), and occludes behind higher priority', () => {
+    const src = readFileSync('scenes/custom/forest-clearing.pic', 'utf8');
+    const r = compile(src, { file: 'scenes/custom/forest-clearing.pic', prelude: stdlib });
+    const { visual, priority } = executeScreens(r.ops);
+
+    // Start on open ground below the horizon
+    let ego = createEgo(priority, 78, 43);
+    expect(ego.blocked).toBeNull();
+    // Walk up onto the green trigger line at y = 41
+    ego = moveEgo(ego, priority, 0, -1);
+    ego = moveEgo(ego, priority, 0, -1);
+    expect(ego.y).toBe(41);
+    expect(ego.onTrigger).toBe(true);
+    // Keep walking up into the black barrier at y = 39: must block
+    ego = moveEgo(ego, priority, 0, -1);
+    ego = moveEgo(ego, priority, 0, -1);
+    expect(ego.blocked).toBe('barrier');
+    expect(ego.y).toBe(40);
+
+    // Wading in the cyan pond at (120, 116)
+    const wading = createEgo(priority, 120, 116);
+    expect(wading.inWater).toBe(true);
+
+    // Occlusion test behind vs in front of the oak tree (priority 13 at x=34, canopy around y=105..130):
+    const behind = createEgo(priority, 30, 130); // pri 11 < 13 → occluded behind oak
+    expect(egoPriority(behind)).toBeLessThan(13);
+    const rgbaBehind = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    const beforeHash = Buffer.from(rgbaBehind).toString('hex');
+    compositeEgo(rgbaBehind, priority, behind);
+    expect(Buffer.from(rgbaBehind).toString('hex')).toBe(beforeHash); // completely hidden behind oak!
+
+    const inFront = createEgo(priority, 30, 158); // pri 14 > 13 → drawn in front of oak
+    expect(egoPriority(inFront)).toBeGreaterThan(13);
+    const rgbaFront = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    compositeEgo(rgbaFront, priority, inFront);
+    expect(Buffer.from(rgbaFront).toString('hex')).not.toBe(beforeHash);
   });
 });

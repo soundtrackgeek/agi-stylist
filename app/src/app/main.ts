@@ -1,4 +1,5 @@
 import { encodeAgiPicture } from '../engine/agi-binary.ts';
+import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoState } from '../engine/ego.ts';
 import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
@@ -22,6 +23,9 @@ const state = {
   speed: 'paint' as Speed,
   compare: false,
   showPriority: false,
+  walking: false,
+  ego: null as EgoState | null,
+  walkTarget: null as { x: number; y: number } | null,
   /** Playback paused by the user (or by stepping). Cleared when a scene loads. */
   paused: false,
   /** A scene with an original picture waits, showing it, until the user rasterizes it. */
@@ -297,6 +301,7 @@ function loadScene() {
   $('rasterize').hidden = !state.awaitingRasterize;
   setPaused(false);
   stage.load(state.ops);
+  if (state.walking) setWalking(false);
   if (stage.delaysIgnored) {
     $('messages').insertAdjacentHTML('beforeend', `<div class="warning">⚠ too much to hold back for delay blocks: this scene plays in script order</div>`);
     $('messages').tabIndex = 0;
@@ -629,6 +634,93 @@ for (const id of ['compare-toggle', 'compare-toggle-status']) {
   };
 }
 $('welcome-open').onclick = () => openWelcome(() => $('welcome-open').focus());
+const heldKeys = new Set<string>();
+let walkTimer: number | undefined;
+
+function renderEgoStatus() {
+  if (!state.walking || !state.ego) {
+    const r = state.result;
+    $('stats').textContent = r && SHOW_AGI_BYTES ? `~${estimateAgiBytes(r.ops)} AGI bytes` : '';
+    return;
+  }
+  const e = state.ego;
+  const flags: string[] = [];
+  if (e.blocked === 'barrier') flags.push('barrier!');
+  else if (e.blocked === 'conditional') flags.push('blocked!');
+  if (e.onTrigger) flags.push('trigger!');
+  if (e.inWater) flags.push('water');
+  const extra = flags.length ? ` · ${flags.join(' ')}` : '';
+  $('stats').textContent = `Ego (${e.x},${e.y}) pri ${egoPriority(e)}${extra}`;
+}
+
+function stepWalkLoop() {
+  if (!state.walking || !state.ego) return;
+  let dx = 0;
+  let dy = 0;
+  if (heldKeys.has('ArrowLeft') || heldKeys.has('a')) dx -= 1;
+  if (heldKeys.has('ArrowRight') || heldKeys.has('d')) dx += 1;
+  if (heldKeys.has('ArrowUp') || heldKeys.has('w')) dy -= 1;
+  if (heldKeys.has('ArrowDown') || heldKeys.has('s')) dy += 1;
+
+  if (dx !== 0 || dy !== 0) {
+    state.walkTarget = null;
+  } else if (state.walkTarget) {
+    const tx = state.walkTarget.x - Math.floor(EGO_WIDTH / 2);
+    const ty = state.walkTarget.y;
+    dx = Math.sign(tx - state.ego.x);
+    dy = Math.sign(ty - state.ego.y);
+    if (dx === 0 && dy === 0) state.walkTarget = null;
+  }
+
+  if (dx !== 0 || dy !== 0) {
+    const next = moveEgo(state.ego, stage.priorityFramebuffer, dx, dy);
+    if (next.blocked && state.walkTarget) {
+      // Try sliding along one axis when click-walking around an obstacle
+      const tryX = dx !== 0 ? moveEgo(state.ego, stage.priorityFramebuffer, dx, 0) : next;
+      const tryY = dy !== 0 ? moveEgo(state.ego, stage.priorityFramebuffer, 0, dy) : next;
+      state.ego = !tryX.blocked ? tryX : !tryY.blocked ? tryY : next;
+      if (state.ego.blocked) state.walkTarget = null;
+    } else {
+      state.ego = next;
+    }
+    stage.ego = state.ego;
+    renderEgoStatus();
+  }
+}
+
+function setWalking(on: boolean) {
+  state.walking = on;
+  heldKeys.clear();
+  state.walkTarget = null;
+  $('ego-toggle').setAttribute('aria-pressed', String(on));
+  if (walkTimer !== undefined) {
+    clearInterval(walkTimer);
+    walkTimer = undefined;
+  }
+  if (!on) {
+    state.ego = null;
+    stage.ego = null;
+    renderEgoStatus();
+    return;
+  }
+  if (state.awaitingRasterize) rasterize(false);
+  if (!stage.done) stage.finish();
+  state.ego = createEgo(stage.priorityFramebuffer);
+  stage.ego = state.ego;
+  renderEgoStatus();
+  walkTimer = window.setInterval(stepWalkLoop, 55);
+}
+
+$('ego-toggle').onclick = () => setWalking(!state.walking);
+$('stage').addEventListener('click', (e) => {
+  if (!state.walking || !state.ego) return;
+  const canvas = stage.canvas;
+  if (!canvas) return;
+  const r = canvas.getBoundingClientRect();
+  const x = Math.max(0, Math.min(PIC_WIDTH - 1, Math.floor(((e.clientX - r.left) / r.width) * PIC_WIDTH)));
+  const y = Math.max(0, Math.min(PIC_HEIGHT - 1, Math.floor(((e.clientY - r.top) / r.height) * PIC_HEIGHT)));
+  state.walkTarget = { x, y };
+});
 $('priority-toggle').onclick = () => {
   state.showPriority = !state.showPriority;
   stage.showPriority = state.showPriority;
@@ -660,9 +752,34 @@ $('run').onclick = runEditor;
 $('editor').addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') runEditor();
 });
+window.addEventListener('keyup', (e) => {
+  heldKeys.delete(e.key);
+  heldKeys.delete(e.key.toLowerCase());
+});
+window.addEventListener('blur', () => heldKeys.clear());
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   if (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
+  // In walk mode, Arrow keys and WASD drive Ego; Escape/e exits walk mode, and v/d still toggle priority!
+  if (state.walking) {
+    const low = e.key.toLowerCase();
+    if (e.key === 'Escape' || low === 'e') {
+      e.preventDefault();
+      setWalking(false);
+      return;
+    }
+    if (low === 'v') {
+      e.preventDefault();
+      $('priority-toggle').click();
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || low === 'w' || low === 'a' || low === 's' || low === 'd') {
+      e.preventDefault();
+      heldKeys.add(e.key.startsWith('Arrow') ? e.key : low);
+      stepWalkLoop();
+      return;
+    }
+  }
   // Home and End scroll the page, unless the keyboard is on the picture or its controls
   const inViewer = !!t.closest?.('.viewer');
   if (e.key === 'ArrowLeft') moveBy(-1);
@@ -683,6 +800,7 @@ window.addEventListener('keydown', (e) => {
   }
   else if (e.key === 'c') $('compare-toggle').click();
   else if (e.key === 'd') $('priority-toggle').click();
+  else if (e.key === 'e') $('ego-toggle').click();
 });
 window.addEventListener('hashchange', applyRoute);
 

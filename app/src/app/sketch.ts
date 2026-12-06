@@ -1,4 +1,5 @@
 import p5 from 'p5';
+import { compositeEgo, type EgoState } from '../engine/ego.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
 import { Playback } from '../engine/playback.ts';
@@ -25,6 +26,7 @@ export class Stage {
   private play = new Playback([]);
   private dirty = true;
   private _showPriority = false;
+  private _ego: EgoState | null = null;
   opsPerFrame = Infinity;
   paused = false;
   /**
@@ -70,6 +72,15 @@ export class Stage {
   set showPriority(v: boolean) {
     if (this._showPriority === v) return;
     this._showPriority = v;
+    this.dirty = true;
+  }
+
+  get ego(): EgoState | null {
+    return this._ego;
+  }
+
+  set ego(v: EgoState | null) {
+    this._ego = v;
     this.dirty = true;
   }
 
@@ -143,6 +154,7 @@ export class Stage {
     activeFb.toRGBA(this.img.pixels);
     const touched = this.play.touched;
     if (!this._showPriority && this.overlay && !this.done) for (let i = 0; i < touched.length; i++) if (!touched[i]) this.img.pixels[i * 4 + 3] = 0;
+    if (this._ego) compositeEgo(this.img.pixels, this.play.priorityFb, this._ego, this._showPriority);
     this.img.updatePixels();
     this.p.clear();
     this.p.image(this.img, 0, 0, this.p.width, this.p.height);

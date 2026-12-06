@@ -1,0 +1,72 @@
+# Walkable Sierra AGI room showcasing priority depth bands and control lines:
+# - Walk behind the pine, rock, oak tree, and foreground bush (priority bands 7, 9, 13, 14)
+# - Bump into horizon, rock, and tree-trunk barriers (priority 0 / black)
+# - Wade into the eastern pond (priority 3 / cyan)
+# - Cross the northern path exit trigger (priority 2 / green)
+scene "Forest Clearing (AGI Priority)"
+variants day, night
+
+# ---- backdrop (default priority 4 = furthest background) ----
+horizon 36
+cloud 36, 11, 24, seed: 2
+cloud 122, 13, 28, seed: 5
+
+# Winding dirt path leading north
+color brown
+polygon trail([[82, 38], [86, 86], [74, 134], [78, 167]], 20, 36)
+
+# Wildflowers in the meadow
+flowers 12, 118, 56, 152, n: 14, seed: 3
+flowers 96, 138, 148, 162, n: 12, seed: 9
+
+# ---- pond on the right: water control zone (priority 3 = cyan) ----
+priority 3
+pond 125, 116, 24, 13, seed: 4
+nopriority
+
+# ---- far pine grove (base y = 76 → priority band 7) ----
+priority priority_at(76)
+pine 118, 76, 0.85, seed: 2
+pine 138, 82, 0.95, seed: 6
+nopriority
+
+# ---- mid-ground rock beside the upper path (base y = 74 → priority band 7) ----
+priority priority_at(74)
+rock 62, 70, 12, 7, seed: 3
+nopriority
+
+# ---- foreground oak tree on the left (base y = 148 → priority band 13) ----
+priority priority_at(148)
+tree 34, 148, 1.25, seed: 5
+nopriority
+
+# ---- near foreground bush (base y = 160 → priority band 14) ----
+priority priority_at(160)
+bush 136, 156, 16, 10, seed: 4
+nopriority
+
+# ---- invisible AGI control lines (priority-only, visual off) ----
+nocolor
+# Horizon barrier (0 = unconditional obstacle)
+priority 0
+line 0, 39, 159, 39
+# Solid footprints at the rock and oak trunk so Ego walks around them
+line 56, 74, 68, 74
+line 28, 148, 40, 148
+# Northern trail exit trigger (2 = green)
+priority 2
+line 77, 41, 88, 41
+nopriority
+
+# ---- night lighting ----
+if variant == "night" {
+  night()
+  stars 28, 1, 15, seed: 7
+  moon 148, 9, 5
+  # Glowing fireflies over the clearing (drawn after night() so they stay bright)
+  sparkle 54, 82, yellow, 2
+  sparkle 98, 102, yellow, 2
+  sparkle 116, 124, lightcyan, 2
+}
+
+frame
