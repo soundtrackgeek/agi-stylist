@@ -1,3 +1,4 @@
+import { findHotspot, type Hotspot, type SceneAnimation } from '../engine/animate.ts';
 import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoState } from '../engine/ego.ts';
 import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
@@ -29,6 +30,11 @@ const state = {
   picker: false,
   hoverPoint: null as PicPoint | null,
   pickedPoints: [] as PicPoint[],
+  showHotspots: false,
+  animateEnabled: true,
+  hotspots: [] as Hotspot[],
+  animations: [] as SceneAnimation[],
+  hoveredHotspot: undefined as Hotspot | undefined,
   walking: false,
   ego: null as EgoState | null,
   walkTarget: null as { x: number; y: number } | null,
@@ -276,11 +282,15 @@ function loadScene() {
   try {
     state.result = compileScene(scene, state.variant);
     state.ops = state.result.ops;
+    state.hotspots = state.result.hotspots;
+    state.animations = state.result.animations;
   } catch (e) {
     if (!(e instanceof PicError)) throw e;
     errors = [e.message];
     state.result = undefined;
     state.ops = [];
+    state.hotspots = [];
+    state.animations = [];
     const el = $('source').querySelector<HTMLElement>(`.ln[data-n="${e.loc.line}"]`);
     el?.classList.add('current');
   }
@@ -307,6 +317,12 @@ function loadScene() {
   $('rasterize').hidden = !state.awaitingRasterize;
   setPaused(false);
   stage.load(state.ops);
+  stage.animations = state.animations;
+  stage.animateEnabled = state.animateEnabled;
+  hideAgiDialog();
+  state.hoveredHotspot = undefined;
+  $('stage').classList.remove('inspectable');
+  renderHotspotLayer();
   if (state.walking) setWalking(false);
   if (state.picker) clearPickedPoints();
   if (stage.delaysIgnored) {
@@ -680,6 +696,56 @@ function openPopover(which: 'tools' | 'export' | null) {
   $('export-toggle').setAttribute('aria-expanded', String(which === 'export'));
 }
 
+function showAgiDialog(title: string, body: string) {
+  $('agi-dialog-title').textContent = title;
+  $('agi-dialog-body').textContent = body;
+  $('agi-dialog').hidden = false;
+}
+
+function hideAgiDialog() {
+  $('agi-dialog').hidden = true;
+}
+
+function renderHotspotLayer() {
+  const layer = $('hotspot-layer');
+  layer.hidden = !state.showHotspots || state.hotspots.length === 0;
+  layer.innerHTML = '';
+  if (layer.hidden) return;
+  for (const h of state.hotspots) {
+    const div = document.createElement('div');
+    div.className = 'hotspot-box';
+    div.style.left = `${(h.x1 / PIC_WIDTH) * 100}%`;
+    div.style.top = `${(h.y1 / PIC_HEIGHT) * 100}%`;
+    div.style.width = `${((h.x2 - h.x1 + 1) / PIC_WIDTH) * 100}%`;
+    div.style.height = `${((h.y2 - h.y1 + 1) / PIC_HEIGHT) * 100}%`;
+    const label = document.createElement('span');
+    label.textContent = h.name;
+    div.append(label);
+    layer.append(div);
+  }
+}
+
+/** Find a hotspot at Ego's position or within a short reach around Ego (for pressing 'l' while walking). */
+function hotspotNearEgo(): Hotspot | undefined {
+  if (!state.ego || !state.hotspots.length) return undefined;
+  const cx = state.ego.x + Math.floor(EGO_WIDTH / 2);
+  const cy = state.ego.y - 6;
+  const direct = findHotspot(state.hotspots, cx, state.ego.y) ?? findHotspot(state.hotspots, cx, cy);
+  if (direct) return direct;
+  let best: Hotspot | undefined;
+  let bestDist = 18;
+  for (const h of state.hotspots) {
+    const dx = cx < h.x1 ? h.x1 - cx : cx > h.x2 ? cx - h.x2 : 0;
+    const dy = state.ego.y < h.y1 ? h.y1 - state.ego.y : state.ego.y > h.y2 ? state.ego.y - h.y2 : 0;
+    const d = Math.hypot(dx, dy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = h;
+    }
+  }
+  return best;
+}
+
 let pickerCanvas: HTMLCanvasElement | null = null;
 
 function renderPickerOverlay() {
@@ -848,23 +914,71 @@ $('ego-toggle').onclick = () => {
   openPopover(null);
   setWalking(!state.walking);
 };
+$('agi-dialog').onclick = (e) => {
+  e.stopPropagation();
+  hideAgiDialog();
+};
+$('hotspots-toggle').onclick = () => {
+  state.showHotspots = !state.showHotspots;
+  $('hotspots-toggle').setAttribute('aria-pressed', String(state.showHotspots));
+  renderHotspotLayer();
+};
+$('anim-toggle').onclick = () => {
+  state.animateEnabled = !state.animateEnabled;
+  stage.animateEnabled = state.animateEnabled;
+  $('anim-toggle').setAttribute('aria-pressed', String(state.animateEnabled));
+};
 $('stage').addEventListener('pointermove', (e) => {
-  if (!state.picker) return;
   const canvas = stage.canvas;
   if (!canvas) return;
   const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
-  if (pt?.x === state.hoverPoint?.x && pt?.y === state.hoverPoint?.y) return;
-  state.hoverPoint = pt;
-  renderPickerOverlay();
-  renderPickerStatus();
+  if (state.picker) {
+    if (pt?.x === state.hoverPoint?.x && pt?.y === state.hoverPoint?.y) return;
+    state.hoverPoint = pt;
+    renderPickerOverlay();
+    renderPickerStatus();
+    return;
+  }
+  if (!state.awaitingRasterize && state.hotspots.length) {
+    const hit = pt ? findHotspot(state.hotspots, pt.x, pt.y) : undefined;
+    if (hit !== state.hoveredHotspot) {
+      state.hoveredHotspot = hit;
+      $('stage').classList.toggle('inspectable', !!hit);
+      if (!state.walking) {
+        $('stats').textContent = hit ? `Look: ${hit.name}` : state.result && SHOW_AGI_BYTES ? `~${estimateAgiBytes(state.result.ops)} AGI bytes` : '';
+      }
+    }
+  }
 });
 $('stage').addEventListener('pointerleave', () => {
+  if (state.hoveredHotspot) {
+    state.hoveredHotspot = undefined;
+    $('stage').classList.remove('inspectable');
+    if (!state.walking && !state.picker) {
+      $('stats').textContent = state.result && SHOW_AGI_BYTES ? `~${estimateAgiBytes(state.result.ops)} AGI bytes` : '';
+    }
+  }
   if (!state.picker || !state.hoverPoint) return;
   state.hoverPoint = null;
   renderPickerOverlay();
   renderPickerStatus();
 });
+$('stage').addEventListener('contextmenu', (e) => {
+  if (!state.hotspots.length) return;
+  const canvas = stage.canvas;
+  if (!canvas) return;
+  const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
+  const hit = pt ? findHotspot(state.hotspots, pt.x, pt.y) : undefined;
+  if (hit) {
+    e.preventDefault();
+    showAgiDialog(hit.name, hit.description);
+  }
+});
 $('stage').addEventListener('click', (e) => {
+  if (!$('agi-dialog').hidden) {
+    hideAgiDialog();
+    return;
+  }
   const canvas = stage.canvas;
   if (!canvas) return;
   const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
@@ -877,6 +991,11 @@ $('stage').addEventListener('click', (e) => {
   }
   if (state.walking && state.ego) {
     state.walkTarget = pt;
+    return;
+  }
+  if (!state.awaitingRasterize && state.hotspots.length) {
+    const hit = findHotspot(state.hotspots, pt.x, pt.y);
+    if (hit) showAgiDialog(hit.name, hit.description);
   }
 });
 $('picker-toggle').onclick = () => setPicker(!state.picker);
@@ -976,7 +1095,14 @@ window.addEventListener('blur', () => heldKeys.clear());
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   if (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
-  // In walk mode, Arrow keys and WASD drive Ego; Escape/e exits walk mode, and v/d still toggle priority!
+  if (!$('agi-dialog').hidden) {
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      hideAgiDialog();
+    }
+    return;
+  }
+  // In walk mode, Arrow keys and WASD drive Ego; Escape/e exits walk mode, v toggles priority, l looks nearby!
   if (state.walking) {
     const low = e.key.toLowerCase();
     if (e.key === 'Escape' || low === 'e') {
@@ -987,6 +1113,13 @@ window.addEventListener('keydown', (e) => {
     if (low === 'v') {
       e.preventDefault();
       $('priority-toggle').click();
+      return;
+    }
+    if (low === 'l') {
+      e.preventDefault();
+      const near = hotspotNearEgo();
+      if (near) showAgiDialog(near.name, near.description);
+      else showAgiDialog('Look', 'You see nothing unusual right here.');
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || low === 'w' || low === 'a' || low === 's' || low === 'd') {
@@ -1018,6 +1151,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'd') $('priority-toggle').click();
   else if (e.key === 'e') $('ego-toggle').click();
   else if (e.key === 'g') $('picker-toggle').click();
+  else if (e.key === 'h') $('hotspots-toggle').click();
   else if (e.key === 't') $('crt-toggle').click();
   else if (e.key === 'Escape') openPopover(null);
 });

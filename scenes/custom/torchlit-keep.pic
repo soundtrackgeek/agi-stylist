@@ -1,0 +1,165 @@
+# Torchlit Castle Keep: interactive Sierra AGI interior with flickering wall torches,
+# rising smoke, priority depth pillars, barrier walls, exit trigger, and clickable hotspots.
+scene "Torchlit Keep"
+variants lit, dark
+
+# ---- perspective stone hall: [back, left, right, ceiling, floor] ----
+let r = room(30, 26, 129, 106)
+
+# Ceiling
+color darkgrey
+polygon r[3]
+color black
+outline r[3]
+
+# Back stone wall
+color lightgrey
+polygon r[0]
+stones 30, 26, 129, 106, h: 10, w: 14, c: darkgrey
+color black
+outline r[0]
+
+# Left & right angled walls
+color darkgrey
+polygon r[1]
+polygon r[2]
+color black
+outline r[1]
+outline r[2]
+# Perspective masonry courses on side walls
+for y in [42, 58, 74, 90] {
+  line 0, y - 10, 30, y
+  line 129, y, 159, y - 10
+}
+
+# Stone flagstone floor
+color lightgrey
+polygon r[4]
+color darkgrey
+for y in [114, 126, 140, 156] {
+  line 0, y, 159, y
+}
+for x in [48, 72, 88, 112] {
+  let bx = 80 + (x - 80) * 2.1
+  stroke x, 106, bx, 167
+}
+color black
+outline r[4]
+
+# Royal red carpet runner down the centre
+let carpet = [66, 106, 93, 106, 104, 167, 55, 167]
+color red
+polygon carpet
+color yellow
+line 68, 106, 58, 167
+line 91, 106, 101, 167
+color black
+outline carpet
+
+# ---- central arched doorway with iron portcullis ----
+let gate = lancet(80, 44, 16, 106, 26)
+color black
+polygon gate
+color darkgrey
+for gx in [69, 75, 80, 85, 91] {
+  line gx, 52, gx, 106
+}
+for gy in [64, 78, 92] {
+  line 65, gy, 95, gy
+}
+color black
+outline gate
+
+# ---- royal tapestry on the left back wall ----
+color blue
+rect 38, 44, 54, 82
+color yellow
+rect 44, 54, 48, 66
+line 41, 48, 51, 48
+line 41, 78, 51, 78
+color black
+line 38, 44, 54, 44, 54, 82, 38, 82, 38, 44
+
+# ---- wall torches flanking the archway ----
+fn wall_torch(x, y) {
+  # Iron sconce bracket
+  color black
+  rect x - 2, y, x + 2, y + 3
+  color brown
+  rect x - 1, y + 3, x + 1, y + 10
+  color darkgrey
+  line x - 3, y + 1, x + 3, y + 1
+  if variant == "lit" {
+    # Warm glow halo on the stone
+    color yellow
+    rect x - 1, y - 3, x + 1, y - 1
+    color lightred
+    plot x - 2, y - 1, x + 2, y - 1, x, y - 4
+    animate "torch", x, y - 1
+    animate "smoke", x, y - 6, c: lightgrey
+  } else {
+    animate "twinkle", x, y - 2, c: lightcyan
+  }
+}
+wall_torch 58, 58
+wall_torch 102, 58
+
+# ---- locked wooden chest on the right side (base y = 114 → priority 10) ----
+priority priority_at(114)
+color brown
+rect 106, 102, 124, 114
+color red
+rect 107, 103, 123, 106
+color yellow
+rect 114, 106, 116, 109
+color black
+line 106, 102, 124, 102, 124, 114, 106, 114, 106, 102
+line 106, 107, 124, 107
+nopriority
+
+# ---- foreground stone pillars (base y = 148 → priority 13, Ego walks behind them!) ----
+priority priority_at(148)
+column 18, 28, 12, 148, lightgrey, darkgrey, white
+column 131, 141, 12, 148, lightgrey, darkgrey, white
+nopriority
+
+# ---- invisible AGI control lines (priority-only) ----
+nocolor
+# Room walls & chest footprint (0 = unconditional barrier)
+priority 0
+line 30, 107, 129, 107
+line 30, 107, 0, 167
+line 129, 107, 159, 167
+line 105, 114, 125, 114
+# Pillar footprints so Ego walks around them
+line 18, 148, 28, 148
+line 131, 148, 141, 148
+# Portcullis doorway trigger (2 = green)
+priority 2
+line 68, 109, 92, 109
+nopriority
+
+# ---- dark variant lighting ----
+if variant == "dark" {
+  remap {
+    lightgrey: darkgrey,
+    darkgrey: blue,
+    red: magenta,
+    yellow: lightcyan,
+    brown: darkgrey,
+    white: lightblue
+  }
+  animate "twinkle", 80, 72, c: lightcyan
+  animate "twinkle", 46, 60, c: yellow
+}
+
+# ---- clickable Sierra "Look" hotspots ----
+hotspot 64, 44, 96, 106, "Iron Portcullis", "Heavy rusted iron bars seal the northern corridor. A faint draft whistles from the darkness beyond."
+hotspot 38, 44, 54, 82, "Royal Tapestry", "Woven in deep blue and gold thread, it bears the faded crest of Daventry."
+hotspot 52, 48, 64, 70, "Wall Torch", "Pitch-soaked pine crackles in an iron sconce, throwing dancing shadows across the flagstones."
+hotspot 96, 48, 108, 70, "Wall Torch", "The twin sconce burns steadily. Its warm glow keeps the damp castle chill at bay."
+hotspot 105, 101, 125, 115, "Ironbound Chest", "A sturdy oak chest clasped with tarnished brass. It is locked tight."
+hotspot 17, 12, 29, 149, "Stone Pillar", "A massive carved column supporting the vaulted keep ceiling."
+hotspot 130, 12, 142, 149, "Stone Pillar", "A massive carved column supporting the vaulted keep ceiling."
+
+frame

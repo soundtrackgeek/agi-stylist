@@ -23,6 +23,7 @@ flowers 96, 138, 148, 162, n: 12, seed: 9
 priority 3
 pond 125, 116, 24, 13, seed: 4
 nopriority
+animate "water", 101, 105, 48, 22
 
 # ---- far pine grove (base y = 76 → priority band 7) ----
 priority priority_at(76)
@@ -63,10 +64,22 @@ if variant == "night" {
   night()
   stars 28, 1, 15, seed: 7
   moon 148, 9, 5
-  # Glowing fireflies over the clearing (drawn after night() so they stay bright)
+  # Glowing animated fireflies over the clearing (drawn after night() so they stay bright)
   sparkle 54, 82, yellow, 2
   sparkle 98, 102, yellow, 2
   sparkle 116, 124, lightcyan, 2
+  animate "twinkle", 54, 82, c: yellow
+  animate "twinkle", 98, 102, c: yellow
+  animate "twinkle", 116, 124, c: lightcyan
+  animate "twinkle", 24, 7, c: white
+  animate "twinkle", 88, 6, c: white
 }
+
+# ---- clickable Sierra "Look" hotspots ----
+hotspot 10, 68, 56, 150, "Ancient Oak", "A towering oak with moss-draped roots. You could easily slip behind its thick trunk."
+hotspot 52, 62, 72, 76, "Grey Boulder", "A weathered limestone boulder beside the dirt trail. Someone scratched an arrow into its side."
+hotspot 100, 103, 149, 130, "Forest Pond", "Cool, clear spring water shimmers gently in the clearing. Watch your boots!"
+hotspot 108, 42, 150, 86, "Pine Grove", "Two tall evergreens sway near the northern ridge, smelling faintly of resin."
+hotspot 74, 38, 92, 60, "North Trail", "The worn dirt path winds north toward the distant blue mountains."
 
 frame

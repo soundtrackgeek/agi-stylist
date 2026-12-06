@@ -110,6 +110,12 @@
           <p id="boot-status" role="status">Loading scenes…</p>
           <img id="original" alt="The original picture" hidden />
           <button id="rasterize" hidden><span class="pointer-word">Click</span><span class="touch-word">Tap</span> to paint it</button>
+          <div id="hotspot-layer" hidden></div>
+          <div id="agi-dialog" role="dialog" aria-live="polite" hidden>
+            <div id="agi-dialog-title"></div>
+            <p id="agi-dialog-body"></p>
+            <div class="agi-dialog-hint">Click or press Enter</div>
+          </div>
           <noscript><p id="noscript">This viewer needs JavaScript to paint its scenes.</p></noscript>
         </div>
         <div class="status">
@@ -138,6 +144,8 @@
               <button id="priority-toggle" aria-pressed="false" title="Toggle AGI priority (depth) screen (d)" aria-keyshortcuts="d">priority</button>
               <button id="picker-toggle" aria-pressed="false" title="Toggle 10px AGI coordinate grid & point picker (g)" aria-keyshortcuts="g">grid / pick</button>
               <button id="crt-toggle" aria-pressed="false" title="Toggle CRT scanlines & phosphor vignette (t)" aria-keyshortcuts="t">CRT</button>
+              <button id="hotspots-toggle" aria-pressed="false" title="Highlight clickable scene hotspots (h)" aria-keyshortcuts="h">hotspots</button>
+              <button id="anim-toggle" aria-pressed="true" title="Toggle live scene animations (torches, water, stars)">anim</button>
             </div>
             <label class="pop-row pop-field">
               <span>palette</span>

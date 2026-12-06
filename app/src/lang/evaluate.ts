@@ -1,3 +1,4 @@
+import type { AnimationKind, Hotspot, SceneAnimation } from '../engine/animate.ts';
 import { MAX_TEXTURE, type PenShape } from '../engine/brush.ts';
 import { PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op, SourceRef } from '../engine/ops.ts';
@@ -87,6 +88,8 @@ export interface CompileResult {
   variant: string;
   warnings: Diagnostic[];
   logs: string[];
+  hotspots: Hotspot[];
+  animations: SceneAnimation[];
 }
 
 export const DEFAULT_VARIANT = 'default';
@@ -121,6 +124,8 @@ export function compileProgram(program: Program, opts: CompileOptions = {}): Com
     variant,
     warnings: interp.warnings,
     logs: interp.logs,
+    hotspots: interp.hotspots,
+    animations: interp.animations,
   };
 }
 
@@ -170,6 +175,8 @@ class Interpreter {
   readonly ops: Op[] = [];
   readonly warnings: Diagnostic[] = [];
   readonly logs: string[] = [];
+  readonly hotspots: Hotspot[] = [];
+  readonly animations: SceneAnimation[] = [];
   title?: string;
 
   private readonly globals: Env;
@@ -654,6 +661,45 @@ class Interpreter {
       noNamed('priority_at', n, at);
       arity('priority_at', a, 1, 1, at);
       return priorityForY(Math.round(this.num(a[0], at, 'y')));
+    });
+    def('hotspot', (a, n, at) => {
+      noNamed('hotspot', n, at);
+      arity('hotspot', a, 6, 6, at);
+      const rx1 = Math.round(this.num(a[0], at, 'hotspot x1'));
+      const ry1 = Math.round(this.num(a[1], at, 'hotspot y1'));
+      const rx2 = Math.round(this.num(a[2], at, 'hotspot x2'));
+      const ry2 = Math.round(this.num(a[3], at, 'hotspot y2'));
+      if (typeof a[4] !== 'string' || typeof a[5] !== 'string') {
+        throw new PicError('hotspot name and description must be strings', at);
+      }
+      const x1 = Math.max(0, Math.min(PIC_WIDTH - 1, Math.min(rx1, rx2)));
+      const y1 = Math.max(0, Math.min(PIC_HEIGHT - 1, Math.min(ry1, ry2)));
+      const x2 = Math.max(0, Math.min(PIC_WIDTH - 1, Math.max(rx1, rx2)));
+      const y2 = Math.max(0, Math.min(PIC_HEIGHT - 1, Math.max(ry1, ry2)));
+      this.hotspots.push({ x1, y1, x2, y2, name: a[4], description: a[5] });
+      return null;
+    });
+    def('animate', (a, n, at) => {
+      arity('animate', a, 3, 5, at);
+      const kind = a[0];
+      if (kind !== 'torch' && kind !== 'water' && kind !== 'twinkle' && kind !== 'smoke') {
+        throw new PicError(`animate kind must be "torch", "water", "twinkle" or "smoke" (got ${show(kind)})`, at);
+      }
+      for (const k of Object.keys(n)) {
+        if (k !== 'c' && k !== 'color' && k !== 'w' && k !== 'h') {
+          throw new PicError(`animate has no named argument '${k}'`, at);
+        }
+      }
+      const x = Math.round(this.num(a[1], at, 'animate x'));
+      const y = Math.round(this.num(a[2], at, 'animate y'));
+      const wRaw = a[3] ?? n.w;
+      const hRaw = a[4] ?? n.h;
+      const w = wRaw !== undefined ? Math.round(this.num(wRaw, at, 'animate width')) : undefined;
+      const h = hRaw !== undefined ? Math.round(this.num(hRaw, at, 'animate height')) : undefined;
+      const cRaw = n.c ?? n.color;
+      const color = cRaw !== undefined ? this.color(cRaw, at) : undefined;
+      this.animations.push({ kind: kind as AnimationKind, x, y, w, h, color });
+      return null;
     });
     def('line', (a, n, at) => {
       noNamed('line', n, at);

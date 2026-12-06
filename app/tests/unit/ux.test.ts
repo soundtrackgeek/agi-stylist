@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { clientToPicCoord, formatHoverReadout, formatSnippet, measureSpan } from '../../src/app/picker.ts';
+import { compositeAnimations, findHotspot } from '../../src/engine/animate.ts';
+import { decodeAgiPicture, encodeAgiPicture } from '../../src/engine/agi-binary.ts';
+import { executeScreens } from '../../src/engine/execute.ts';
 import { Framebuffer } from '../../src/engine/framebuffer.ts';
 import { DISPLAY_PALETTES, PALETTE_IDS } from '../../src/engine/palette.ts';
+import { compile, parse } from '../../src/lang/index.ts';
+
+const stdlib = parse(readFileSync('app/src/lang/stdlib.pic', 'utf8'), 'stdlib.pic');
 
 describe('retro display palettes', () => {
   it('defines 16 valid RGB entries for every display palette', () => {
@@ -66,5 +73,53 @@ describe('coordinate picker & PicScript snippet generator', () => {
     expect(formatHoverReadout({ x: 94, y: 106 }, 2, 9, { x: 82, y: 114 })).toBe(
       '(94, 106) · green #2 · pri 9 · Δ(+12,-8) 13×9',
     );
+  });
+});
+
+describe('animated elements and interactive hotspots', () => {
+  it('compiles hotspot() and animate() metadata cleanly without affecting AGI binary output', () => {
+    const src = readFileSync('scenes/custom/torchlit-keep.pic', 'utf8');
+    const lit = compile(src, { file: 'scenes/custom/torchlit-keep.pic', variant: 'lit', prelude: stdlib });
+    const dark = compile(src, { file: 'scenes/custom/torchlit-keep.pic', variant: 'dark', prelude: stdlib });
+
+    expect(lit.hotspots.length).toBeGreaterThanOrEqual(5);
+    expect(lit.animations.some((a) => a.kind === 'torch')).toBe(true);
+    expect(lit.animations.some((a) => a.kind === 'smoke')).toBe(true);
+    expect(dark.animations.some((a) => a.kind === 'twinkle')).toBe(true);
+
+    // Clicking the archway hits Iron Portcullis; topmost hotspot wins on overlap
+    expect(findHotspot(lit.hotspots, 80, 70)?.name).toBe('Iron Portcullis');
+    expect(findHotspot(lit.hotspots, 115, 108)?.name).toBe('Ironbound Chest');
+    expect(findHotspot(lit.hotspots, 0, 0)).toBeUndefined();
+
+    // Animations change pixels across ticks and honour palette switching
+    const { visual } = executeScreens(lit.ops);
+    const frame0 = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    const frame1 = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    compositeAnimations(frame0, visual, lit.animations, 0);
+    compositeAnimations(frame1, visual, lit.animations, 1);
+    expect(Buffer.from(frame0).equals(Buffer.from(frame1))).toBe(false);
+
+    // Binary AGI export still round-trips pixel-exact on both visual and priority screens
+    for (const r of [lit, dark]) {
+      const enc = encodeAgiPicture(r.ops);
+      const expected = executeScreens(r.ops);
+      const decoded = executeScreens(decodeAgiPicture(enc.bytes));
+      expect(expected.visual.diffCount(decoded.visual)).toBe(0);
+      expect(expected.priority.diffCount(decoded.priority)).toBe(0);
+    }
+  });
+
+  it('water animation shimmers only over water pixels and never leaks onto surrounding grass', () => {
+    const src = readFileSync('scenes/custom/forest-clearing.pic', 'utf8');
+    const r = compile(src, { file: 'scenes/custom/forest-clearing.pic', variant: 'day', prelude: stdlib });
+    const { visual } = executeScreens(r.ops);
+    const base = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    const anim = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    compositeAnimations(anim, visual, r.animations, 3);
+    // Corner pixel of water bounding box (101, 105) is lightgreen grass (10): must remain untouched
+    expect(visual.get(101, 105)).toBe(10);
+    const off = (105 * 160 + 101) * 4;
+    expect([anim[off], anim[off + 1], anim[off + 2]]).toEqual([base[off], base[off + 1], base[off + 2]]);
   });
 });

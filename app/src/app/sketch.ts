@@ -1,4 +1,5 @@
 import p5 from 'p5';
+import { compositeAnimations, type SceneAnimation } from '../engine/animate.ts';
 import { compositeEgo, type EgoState } from '../engine/ego.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
@@ -29,6 +30,9 @@ export class Stage {
   private _showPriority = false;
   private _palette: RgbPalette = EGA_PALETTE;
   private _ego: EgoState | null = null;
+  private _animations: readonly SceneAnimation[] = [];
+  private _animateEnabled = true;
+  private lastAnimTick = -1;
   private p5Canvas: HTMLCanvasElement | null = null;
   opsPerFrame = Infinity;
   paused = false;
@@ -98,6 +102,26 @@ export class Stage {
     this.dirty = true;
   }
 
+  get animations(): readonly SceneAnimation[] {
+    return this._animations;
+  }
+
+  set animations(v: readonly SceneAnimation[]) {
+    this._animations = v;
+    this.lastAnimTick = -1;
+    this.dirty = true;
+  }
+
+  get animateEnabled(): boolean {
+    return this._animateEnabled;
+  }
+
+  set animateEnabled(v: boolean) {
+    if (this._animateEnabled === v) return;
+    this._animateEnabled = v;
+    this.dirty = true;
+  }
+
   get position(): number {
     return this.play.position;
   }
@@ -162,6 +186,14 @@ export class Stage {
       else for (let i = 0; i < this.opsPerFrame && !this.done; i++) this.play.step();
       this.changed();
     }
+    const animActive = !this._showPriority && this.done && this._animateEnabled && this._animations.length > 0;
+    if (animActive) {
+      const tick = Math.floor(performance.now() / 130);
+      if (tick !== this.lastAnimTick) {
+        this.lastAnimTick = tick;
+        this.dirty = true;
+      }
+    }
     if (!this.dirty) return;
     this.dirty = false;
     const activeFb = this._showPriority ? this.play.priorityFb : this.play.fb;
@@ -169,6 +201,7 @@ export class Stage {
     activeFb.toRGBA(this.img.pixels, activePalette);
     const touched = this.play.touched;
     if (!this._showPriority && this.overlay && !this.done) for (let i = 0; i < touched.length; i++) if (!touched[i]) this.img.pixels[i * 4 + 3] = 0;
+    if (animActive) compositeAnimations(this.img.pixels, this.play.fb, this._animations, Math.max(0, this.lastAnimTick), this._palette);
     if (this._ego) compositeEgo(this.img.pixels, this.play.priorityFb, this._ego, this._showPriority, this._palette);
     this.img.updatePixels();
     this.p.clear();

@@ -88,7 +88,27 @@ canvas { touch-action: auto !important; }
 #stage:focus { outline: none; }
 #stage canvas { image-rendering: pixelated; display: block; position: relative; width: 100% !important; height: 100% !important; }
 #stage.picking { cursor: crosshair; }
+#stage.inspectable { cursor: pointer; }
 #stage canvas#picker-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; image-rendering: auto; }
+#hotspot-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.hotspot-box {
+  position: absolute; border: 2px dashed var(--yellow); background: rgba(255, 255, 85, 0.1);
+}
+.hotspot-box span {
+  position: absolute; top: 0; left: 0; padding: 1px 4px; background: rgba(0, 0, 0, 0.8);
+  color: var(--yellow); font-size: 12px; line-height: 14px; white-space: nowrap;
+}
+/* Classic Sierra AGI message box: white window, inset red rule, black IBM BIOS text */
+#agi-dialog {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4;
+  width: min(82%, 420px); padding: 14px 18px; cursor: pointer;
+  background: var(--white); color: var(--black);
+  box-shadow: inset 0 0 0 4px var(--white), inset 0 0 0 6px var(--red), 6px 6px 0 rgba(0, 0, 0, 0.65);
+  font-family: 'IBM BIOS', monospace; font-size: 14px; line-height: 18px; text-align: center;
+}
+#agi-dialog-title { color: var(--red); margin-bottom: 6px; text-transform: uppercase; }
+#agi-dialog-body { margin: 0 0 8px; }
+.agi-dialog-hint { color: var(--dark-grey); font-size: 12px; line-height: 14px; }
 /* CRT monitor shader: crisp scanlines, subtle RGB aperture grille, and phosphor vignette */
 #stage.crt::after {
   content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none;
