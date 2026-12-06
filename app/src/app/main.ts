@@ -1,3 +1,4 @@
+import { decompileAgiPicture, isAgiPictureBinary } from '../engine/agi-binary.ts';
 import {
   checkExit,
   createGameState,
@@ -20,7 +21,7 @@ import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
 import { DISPLAY_PALETTES, PALETTE_IDS, rgbToIndex, type PaletteId } from '../engine/palette.ts';
-import { BUILTIN_VIEW_IDS, resolveView, type SpriteView } from '../engine/view.ts';
+import { BUILTIN_VIEW_IDS, decodeAgiView, resolveView, type SpriteView } from '../engine/view.ts';
 import { compileProgram, declaredVariants, formatDiagnostic, parse, PicError, type CompileResult } from '../lang/index.ts';
 import { SHOW_AGI_BYTES } from './config.ts';
 import { downloadAgiBinary, downloadAgiView, downloadPicScript, downloadPng, recordReplayWebm } from './export.ts';
@@ -82,6 +83,7 @@ const state = {
   costumeOverride: 'auto',
   game: loadSavedGame() as GameState,
   pendingSpawn: null as { sceneId: string; x: number; y: number; dir?: EgoDir } | null,
+  pendingLog: null as string | null,
   hoveredHotspot: undefined as Hotspot | undefined,
   hoveredNpc: undefined as RoomNpc | undefined,
   walking: false,
@@ -365,7 +367,12 @@ function loadScene() {
   $('where').textContent = listed >= 0 ? `Scene ${listed + 1} of ${LISTED.length}` : 'Unlisted scene';
   // (the op count is in #progress already)
   $('stats').textContent = r && SHOW_AGI_BYTES ? `~${estimateAgiBytes(r.ops)} AGI bytes` : '';
-  showMessages(errors, r?.warnings.map(formatDiagnostic) ?? [], r?.logs ?? []);
+  const logs = [...(r?.logs ?? [])];
+  if (state.pendingLog) {
+    logs.push(state.pendingLog);
+    state.pendingLog = null;
+  }
+  showMessages(errors, r?.warnings.map(formatDiagnostic) ?? [], logs);
   renderVariants(r?.variants ?? []);
   state.finalHash = execute(state.ops).hash();
   document.body.dataset.scene = scene.id;
@@ -1380,6 +1387,119 @@ $('export-view').onclick = () => {
   const bytes = downloadAgiView(view, filename);
   appendLog(`Exported Sierra AGI VIEW ${filename} (${bytes} bytes, ${view.loops.length} loops)`);
 };
+
+function registerImportedScene(slug: string, name: string, source: string, pathLabel: string): number {
+  const id = `imported/${slug}`;
+  const existingIdx = SCENES.findIndex((s) => s.id === id);
+  const entry: SceneEntry = {
+    id,
+    group: 'imported',
+    name,
+    path: pathLabel,
+    source,
+    originalThumbnail: false,
+  };
+  let idx: number;
+  if (existingIdx >= 0) {
+    SCENES[existingIdx] = entry;
+    state.overrides.delete(id);
+    variantCache.delete(id);
+    idx = existingIdx;
+  } else {
+    SCENES.push(entry);
+    idx = SCENES.length - 1;
+  }
+  const select = $<HTMLSelectElement>('scene-select');
+  let group = select.querySelector<HTMLOptGroupElement>('optgroup[data-imported]');
+  if (!group) {
+    group = document.createElement('optgroup');
+    group.label = 'Imported';
+    group.dataset.imported = '1';
+    select.prepend(group);
+  }
+  let opt = group.querySelector<HTMLOptionElement>(`option[value="${CSS.escape(id)}"]`);
+  if (!opt) {
+    opt = document.createElement('option');
+    opt.value = id;
+    group.append(opt);
+  }
+  opt.textContent = name;
+  return idx;
+}
+
+async function importFile(file: File) {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const stem = file.name.replace(/\.[^.]+$/, '') || 'imported';
+    const slug = stem.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'imported';
+    const lower = file.name.toLowerCase();
+
+    if (lower.endsWith('.agv')) {
+      const view = decodeAgiView(bytes, slug);
+      state.sprites.set(view.id, view);
+      state.costumeOverride = view.id;
+      syncCostumeSelect();
+      if (state.ego) {
+        state.ego.viewId = view.id;
+        stage.ego = state.ego;
+      } else {
+        setWalking(true);
+      }
+      stage.setActors(state.npcs, state.sprites, state.game);
+      appendLog(`Imported Sierra AGI VIEW ${file.name} (${bytes.length} bytes, ${view.loops.length} loops) → equipped on Ego`);
+      return;
+    }
+
+    if (lower.endsWith('.agi') || isAgiPictureBinary(bytes)) {
+      const res = decompileAgiPicture(bytes, { title: stem, sourceName: file.name });
+      const idx = registerImportedScene(slug, `${stem} (AGI)`, res.source, `imported/${file.name}`);
+      const priTag = res.hasPriority ? ', visual + priority' : '';
+      state.pendingLog = `Decompiled ${file.name} (${bytes.length} bytes → ${res.ops.length} ops${priTag})`;
+      navigate(idx);
+      return;
+    }
+
+    const text = new TextDecoder().decode(bytes);
+    const idx = registerImportedScene(slug, stem, text, `imported/${file.name}`);
+    state.pendingLog = `Imported PicScript ${file.name} (${bytes.length} bytes)`;
+    navigate(idx);
+  } catch (err) {
+    appendLog(`Import failed for ${file.name}: ${(err as Error).message}`, true);
+  }
+}
+
+$('import-btn').onclick = () => {
+  openPopover(null);
+  $<HTMLInputElement>('import-file').click();
+};
+$<HTMLInputElement>('import-file').onchange = (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) void importFile(file);
+};
+
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault();
+  dragDepth++;
+  $('drop-overlay').hidden = false;
+});
+window.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault();
+});
+window.addEventListener('dragleave', () => {
+  if (dragDepth > 0 && --dragDepth === 0) $('drop-overlay').hidden = true;
+});
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('drop-overlay').hidden = true;
+  const file = e.dataTransfer?.files?.[0];
+  if (file) void importFile(file);
+});
 $('edit').onclick = () => setEditing(!state.editing);
 $('run').onclick = runEditor;
 $('editor').addEventListener('keydown', (e) => {

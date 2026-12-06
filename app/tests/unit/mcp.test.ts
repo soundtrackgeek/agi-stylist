@@ -62,7 +62,14 @@ describe('PicScript stdio MCP server', () => {
 
     // 2. tools/list
     const tools = (replies[1].result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-    expect(tools).toEqual(['picscript_render', 'picscript_lint', 'picscript_export_agi', 'picscript_stdlib', 'picscript_save_scene']);
+    expect(tools).toEqual([
+      'picscript_render',
+      'picscript_lint',
+      'picscript_export_agi',
+      'picscript_stdlib',
+      'picscript_save_scene',
+      'picscript_import_agi',
+    ]);
 
     // 3. picscript_stdlib search
     const stdlibJson = JSON.parse((replies[2].result as { content: Array<{ text: string }> }).content[0].text);
@@ -100,5 +107,22 @@ describe('PicScript stdio MCP server', () => {
     const warpMeta = JSON.parse(warpContent[0].text!);
     expect(warpMeta.dynamic).toBe(true);
     expect(warpMeta.hash).not.toBe(renderMeta.hash);
+
+    // 8. picscript_import_agi round-trips exported AGI binary back into verified PicScript + PNG
+    const importReplies = runMcpSession([
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', clientInfo: { name: 'test', version: '1.0' } } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'picscript_import_agi', arguments: { base64: expJson.base64, title: 'Bridge Alert Imported', scale: 1 } } },
+    ]);
+    const impContent = (importReplies[1].result as { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }> }).content;
+    expect(impContent).toHaveLength(2);
+    const impMeta = JSON.parse(impContent[0].text!);
+    expect(impMeta.verified).toBe(true);
+    expect(impMeta.visualDiff).toBe(0);
+    expect(impMeta.priorityDiff).toBe(0);
+    expect(impMeta.hasPriority).toBe(true);
+    expect(impMeta.source).toContain('scene "Bridge Alert Imported"');
+    expect(impContent[1].type).toBe('image');
+    expect(impContent[1].mimeType).toBe('image/png');
   });
 });

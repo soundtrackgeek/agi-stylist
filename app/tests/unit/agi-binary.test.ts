@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AGI_OP, decodeAgiPicture, encodeAgiPicture } from '../../src/engine/agi-binary.ts';
+import { AGI_OP, decompileAgiPicture, decodeAgiPicture, encodeAgiPicture, isAgiPictureBinary } from '../../src/engine/agi-binary.ts';
 import { compositeEgo, createEgo, egoPriority, moveEgo } from '../../src/engine/ego.ts';
 import { executeScreens, hasPriorityOps, Painter } from '../../src/engine/execute.ts';
 import type { Op } from '../../src/engine/ops.ts';
@@ -295,5 +295,93 @@ describe('walkable Ego (priority occlusion and control lines)', () => {
     const composited = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
     compositeEgo(composited, priority, behindPillar);
     expect(Buffer.from(composited).equals(Buffer.from(base))).toBe(true);
+  });
+});
+
+describe('AGI v2 PICTURE binary decompiler (full round-trip)', () => {
+  it('distinguishes real AGI PICTURE binaries from PicScript UTF-8 text', () => {
+    const picText = new TextEncoder().encode(readFileSync('scenes/custom/forest-clearing.pic', 'utf8'));
+    expect(isAgiPictureBinary(picText)).toBe(false);
+
+    const ops = compileScene(readFileSync('scenes/custom/forest-clearing.pic', 'utf8')).ops;
+    const bin = encodeAgiPicture(ops).bytes;
+    expect(isAgiPictureBinary(bin)).toBe(true);
+  });
+
+  it('decompiles scenes with visual, priority depth, control lines, corners, and splatter brushes with 0 pixel diff', () => {
+    const splatterScene = `
+      scene "Splatter & Corners"
+      color blue
+      xcorner 10,10 50 40 10 10
+      fill 25,25
+      color green
+      ycorner 60,10 40 100 10 60
+      fill 80,25
+      color brown
+      rline 20,60 5,3 4,-2 -3,6
+      pen 3, circle, splatter
+      color yellow
+      plot 80,80, texture: 17
+      plot 95,90, texture: 42
+      pen 2, square, solid
+      color red
+      plot 120,120 130,120
+      nocolor
+      priority 0
+      line 0,100 159,100
+      priority 2
+      line 70,105 90,105
+      nopriority
+    `;
+
+    const cases: Array<{ name: string; source: string }> = [
+      { name: 'splatter-corners', source: splatterScene },
+      { name: 'forest-clearing', source: readFileSync('scenes/custom/forest-clearing.pic', 'utf8') },
+      { name: 'torchlit-keep', source: readFileSync('scenes/custom/torchlit-keep.pic', 'utf8') },
+      { name: 'starship-bridge', source: readFileSync('scenes/custom/starship-bridge.pic', 'utf8') },
+      { name: 'kq1-r01-c01', source: readFileSync('scenes/kq1/r01-c01.pic', 'utf8') },
+    ];
+
+    for (const c of cases) {
+      const origOps = compile(c.source, { file: `${c.name}.pic`, prelude: stdlib }).ops;
+      const expected = executeScreens(origOps);
+      const bin = encodeAgiPicture(origOps).bytes;
+      const decompiled = decompileAgiPicture(bin, { title: c.name, sourceName: `${c.name}.agi` });
+      expect(decompiled.source).toContain(`scene "${c.name}"`);
+      expect(decompiled.stats.opCount).toBe(decompiled.ops.length);
+
+      const recompiled = compile(decompiled.source, { file: `${c.name}-decompiled.pic` });
+      expect(recompiled.warnings).toEqual([]);
+      const actual = executeScreens(recompiled.ops);
+      expect(actual.visual.diffCount(expected.visual), `${c.name} visual diff`).toBe(0);
+      expect(actual.priority.diffCount(expected.priority), `${c.name} priority diff`).toBe(0);
+    }
+  });
+
+  it('CLI export:agi --decode --pic writes verified round-trip PicScript', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'agi-decompile-'));
+    try {
+      const exp = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', 'app/scripts/export-agi.ts', 'scenes/custom/forest-clearing.pic', '--out', tmp, '--name', 'clearing'],
+        { encoding: 'utf8', timeout: 20_000 },
+      );
+      expect(exp.status, exp.stderr).toBe(0);
+      const agiFile = join(tmp, 'clearing.agi');
+      expect(existsSync(agiFile)).toBe(true);
+
+      const imp = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', 'app/scripts/export-agi.ts', '--decode', agiFile, '--pic', '--out', tmp, '--name', 'clearing-decompiled'],
+        { encoding: 'utf8', timeout: 20_000 },
+      );
+      expect(imp.status, imp.stderr).toBe(0);
+      expect(imp.stdout).toContain('verified 0 px diff');
+      const picFile = join(tmp, 'clearing-decompiled.pic');
+      expect(existsSync(picFile)).toBe(true);
+      expect(readFileSync(picFile, 'utf8')).toContain('priority 0  # barrier');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

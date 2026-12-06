@@ -9,7 +9,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { decodeAgiPicture, encodeAgiPicture, type RemapStrategy } from '../src/engine/agi-binary.ts';
+import { decompileAgiPicture, decodeAgiPicture, encodeAgiPicture, type RemapStrategy } from '../src/engine/agi-binary.ts';
 import { executeScreens, Painter } from '../src/engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../src/engine/framebuffer.ts';
 import { DISPLAY_PALETTES, PALETTE_IDS, type PaletteId } from '../src/engine/palette.ts';
@@ -92,6 +92,21 @@ const TOOLS = [
         overwrite: { type: 'boolean', description: 'Allow overwriting an existing custom scene (default false).' },
       },
       required: ['slug', 'source'],
+    },
+  },
+  {
+    name: 'picscript_import_agi',
+    description: 'Decode a Sierra AGI v2 PICTURE binary (.agi/.pic file or base64) and decompile it to verified, pixel-exact PicScript source + inline PNG preview.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', description: 'Path to an AGI v2 PICTURE binary file (relative to repo root or absolute).' },
+        base64: { type: 'string', description: 'Base64-encoded AGI v2 PICTURE binary bytes (alternative to file).' },
+        title: { type: 'string', description: 'Optional scene title for the decompiled PicScript header.' },
+        saveSlug: { type: 'string', description: 'Optional kebab-case slug to save the decompiled scene into scenes/custom/<slug>.pic.' },
+        overwrite: { type: 'boolean', description: 'Allow overwriting an existing custom scene when saveSlug is set (default false).' },
+        scale: { type: 'integer', minimum: 1, maximum: 8, description: 'Integer scale factor for the preview PNG (default 2).' },
+      },
     },
   },
 ];
@@ -337,6 +352,60 @@ function handleToolCall(name: string, args: Record<string, unknown>) {
               2,
             ),
           },
+        ],
+      };
+    }
+
+    case 'picscript_import_agi': {
+      let bytes: Uint8Array;
+      let sourceName: string | undefined;
+      if (typeof args.base64 === 'string' && args.base64.length > 0) {
+        bytes = new Uint8Array(Buffer.from(args.base64, 'base64'));
+        sourceName = 'base64';
+      } else if (typeof args.file === 'string' && args.file.length > 0) {
+        const candidate = existsSync(args.file) ? args.file : !isAbsolute(args.file) ? resolve(REPO_ROOT, args.file) : args.file;
+        if (!existsSync(candidate)) throw new Error(`No such AGI binary file: ${args.file}`);
+        bytes = new Uint8Array(readFileSync(candidate));
+        sourceName = args.file;
+      } else {
+        throw new Error('Provide either "file" or "base64"');
+      }
+      const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
+      const decompiled = decompileAgiPicture(bytes, { title, sourceName });
+      const expected = executeScreens(decompiled.ops);
+      const compiled = compileProgram(parse(decompiled.source, sourceName ?? '<imported>'), { prelude: stdlib() });
+      const actual = executeScreens(compiled.ops);
+      const visualDiff = expected.visual.diffCount(actual.visual);
+      const priorityDiff = expected.priority.diffCount(actual.priority);
+      const verified = visualDiff === 0 && priorityDiff === 0;
+
+      let saved: string | null = null;
+      if (typeof args.saveSlug === 'string' && args.saveSlug.trim()) {
+        const slug = args.saveSlug.trim();
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error('saveSlug must be kebab-case (lowercase letters, digits, hyphens)');
+        const target = join(REPO_ROOT, 'scenes', 'custom', `${slug}.pic`);
+        if (existsSync(target) && !args.overwrite) throw new Error(`Scene already exists: ${target} (pass overwrite: true to replace)`);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, decompiled.source, 'utf8');
+        saved = target;
+      }
+
+      const scale = Math.max(1, Math.min(8, Math.round(Number(args.scale ?? 2))));
+      const pngBuf = framebufferToPngBuffer(expected.visual, scale, 'ega');
+      const meta = {
+        verified,
+        visualDiff,
+        priorityDiff,
+        byteLength: decompiled.byteLength,
+        hasPriority: decompiled.hasPriority,
+        stats: decompiled.stats,
+        saved,
+        source: decompiled.source,
+      };
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify(meta, null, 2) },
+          { type: 'image', data: pngBuf.toString('base64'), mimeType: 'image/png' },
         ],
       };
     }

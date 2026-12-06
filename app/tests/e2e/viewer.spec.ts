@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { execute } from '../../src/engine/execute.ts';
+import { encodeAgiPicture } from '../../src/engine/agi-binary.ts';
+import { execute, executeScreens } from '../../src/engine/execute.ts';
 import { Playback } from '../../src/engine/playback.ts';
+import { BUILTIN_VIEWS, encodeAgiView } from '../../src/engine/view.ts';
 import { compile } from '../../src/lang/index.ts';
 
 const stdlib = readFileSync('app/src/lang/stdlib.pic', 'utf8');
@@ -579,5 +581,38 @@ test.describe('adventure dynamic visuals', () => {
     await ready(page, 'custom/crystal-vault');
     expect((await current(page)).npcs).toEqual(['vault-wisp']);
     await expect(page.locator('#costume-select option[value="wisp"]')).toBeAttached();
+  });
+
+  test('imports and decompiles real Sierra AGI .agi picture and .agv VIEW binaries in the browser', async ({ page }) => {
+    const ops = nodeOps('custom/forest-clearing');
+    const expected = executeScreens(ops);
+    const agiBytes = Buffer.from(encodeAgiPicture(ops).bytes);
+
+    await page.goto('/#/scene/custom/golden-apple-meadow?speed=instant');
+    await ready(page, 'custom/golden-apple-meadow');
+
+    await page.locator('#import-file').setInputFiles({
+      name: 'clearing-test.agi',
+      mimeType: 'application/octet-stream',
+      buffer: agiBytes,
+    });
+
+    await ready(page, 'imported/clearing-test');
+    const imported = await current(page);
+    expect(imported.hash).toBe(expected.visual.hash());
+    expect(imported.priorityHash).toBe(expected.priority.hash());
+    await expect(page.locator('#source')).toContainText('Decompiled Sierra AGI v2 PICTURE');
+    await expect(page.locator('#source')).toContainText('priority 0  # barrier');
+    await expect(page.locator('#messages')).toContainText('Decompiled clearing-test.agi');
+
+    // Also import a Sierra AGI .agv VIEW binary and verify Ego automatically equips it
+    const agvBytes = Buffer.from(encodeAgiView(BUILTIN_VIEWS.droid));
+    await page.locator('#import-file').setInputFiles({
+      name: 'my-bot.agv',
+      mimeType: 'application/octet-stream',
+      buffer: agvBytes,
+    });
+    await expect.poll(async () => (await current(page)).egoView).toBe('my-bot');
+    await expect(page.locator('#messages')).toContainText('Imported Sierra AGI VIEW my-bot.agv');
   });
 });

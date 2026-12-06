@@ -111,6 +111,7 @@
           <img id="original" alt="The original picture" hidden />
           <button id="rasterize" hidden><span class="pointer-word">Click</span><span class="touch-word">Tap</span> to paint it</button>
           <div id="hotspot-layer" hidden></div>
+          <div id="drop-overlay" hidden>Drop Sierra AGI (.agi / .pic) or VIEW (.agv) to import</div>
           <div id="agi-dialog" role="dialog" aria-live="polite" hidden>
             <div id="agi-dialog-title"></div>
             <p id="agi-dialog-body"></p>
@@ -142,6 +143,8 @@
           <span id="source-path"></span>
           <button id="ego-toggle" aria-pressed="false" title="Walk Ego around the scene with Arrows/WASD or click (e)" aria-keyshortcuts="e">walk</button>
           <button id="tools-toggle" aria-expanded="false" aria-controls="tools-menu" title="View & creation tools: priority, coordinate grid/picker, CRT shader, retro palettes">tools ▾</button>
+          <button id="import-btn" title="Import & decompile a Sierra AGI (.agi/.pic) picture or VIEW (.agv) sprite">import</button>
+          <input id="import-file" type="file" accept=".agi,.pic,.bin,.agv" hidden />
           <button id="export-toggle" aria-expanded="false" aria-controls="export-menu" title="Export PNG, animated WebM replay, PicScript, or Sierra AGI binary">export ▾</button>
           <button id="edit">edit</button>
           <button id="run" hidden>run ▸</button>
