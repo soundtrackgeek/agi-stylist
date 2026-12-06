@@ -545,4 +545,39 @@ test.describe('adventure dynamic visuals', () => {
     expect(resetState.flags).toEqual([]);
     expect(resetState.hash).toBe(before.hash);
   });
+
+  test('loads scene Ego costumes, custom sprites, and interactive NPC dialogue', async ({ page }) => {
+    await page.goto('/#/scene/custom/starship-bridge?speed=instant');
+    await ready(page, 'custom/starship-bridge');
+    const c = await current(page);
+    expect(c.egoView).toBe('astronaut');
+    expect(c.npcs).toEqual(['b33p']);
+
+    // Walk mode + talk to Service Droid B33P via parser awards +2 pts and sets met-droid
+    await page.click('#ego-toggle');
+    await page.locator('#parser-input').fill('talk droid');
+    await page.locator('#parser-input').press('Enter');
+    await expect(page.locator('#agi-dialog-title')).toHaveText('Service Droid B33P');
+    await expect(page.locator('#agi-dialog-body')).toContainText('warp power is offline');
+    expect((await current(page)).score).toBe(2);
+    expect((await current(page)).flags).toContain('met-droid');
+    await page.click('#agi-dialog');
+
+    // Costume switcher in Tools menu overrides Ego view cleanly
+    await page.click('#tools-toggle');
+    await page.selectOption('#costume-select', 'wizard');
+    expect((await current(page)).egoView).toBe('wizard');
+    await page.selectOption('#costume-select', 'auto');
+    expect((await current(page)).egoView).toBe('astronaut');
+
+    // Clean up saved state for isolation
+    await page.locator('#parser-input').fill('reset');
+    await page.locator('#parser-input').press('Enter');
+
+    // Crystal Vault injects its custom inline "wisp" sprite into the costume switcher
+    await page.goto('/#/scene/custom/crystal-vault?speed=instant');
+    await ready(page, 'custom/crystal-vault');
+    expect((await current(page)).npcs).toEqual(['vault-wisp']);
+    await expect(page.locator('#costume-select option[value="wisp"]')).toBeAttached();
+  });
 });

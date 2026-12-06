@@ -124,4 +124,24 @@ hotspot 128, 124, 148, 158, "Foreground Crystal", "A jagged formation tall enoug
 item "golden-crown", 80, 96, "Golden Crown", "The fabled Golden Crown of Daventry gleams atop the pedestal!", "You lift the Golden Crown of Daventry! Victory is yours — quest complete!", c: yellow, points: 5
 exit 54, 165, 106, 167, "custom/torchlit-keep", 76, 114, "down"
 
+ego "knight"
+sprite "wisp", [
+  "...YY...",
+  "..YWWY..",
+  ".cWWWWc.",
+  ".cWccWc.",
+  "..cWWc..",
+  "...cc...",
+  "..c..c..",
+], [
+  "...c....",
+  "..cYYc..",
+  ".YWWWWY.",
+  ".cWYYWc.",
+  "..cWWc..",
+  "...YY...",
+  "...c....",
+], desc: "Luminous cavern wisp"
+npc "vault-wisp", "wisp", 52, 124, "Cavern Wisp", "A shimmering ball of subterranean light drifting gently above the mineral pool.", "'Welcome, seeker! The Golden Crown of Daventry awaits atop the marble pedestal.'", patrol_x: 52, patrol_y: 112, after_flag: "taken:golden-crown", after_dialogue: "'The Vault sings with joy! You have claimed the Golden Crown of Daventry!'"
+
 frame

@@ -127,7 +127,7 @@
         </div>
         <form id="parser-bar" autocomplete="off" hidden>
           <span class="parser-prompt">&gt;</span>
-          <input id="parser-input" type="text" placeholder="look, take key, open chest, inv, help…" aria-label="Adventure parser command" />
+          <input id="parser-input" type="text" placeholder="look, talk, take key, open chest, inv, help…" aria-label="Adventure parser command" />
           <span id="parser-score">Score: 0</span>
           <button id="parser-inv" type="button" title="Show inventory">inv</button>
         </form>
@@ -164,12 +164,25 @@
                 <option value="amber">Amber CRT (P3)</option>
               </select>
             </label>
+            <label class="pop-row pop-field">
+              <span>costume</span>
+              <select id="costume-select" aria-label="Ego sprite costume">
+                <option value="auto">Auto (scene)</option>
+                <option value="knight">Knight (KQ1)</option>
+                <option value="astronaut">Astronaut (SQ1)</option>
+                <option value="wizard">Wizard</option>
+                <option value="guard">Castle Guard</option>
+                <option value="droid">Service Droid</option>
+                <option value="cat">Castle Cat</option>
+              </select>
+            </label>
           </div>
           <div id="export-menu" class="popover" role="menu" aria-label="Export scene" hidden>
             <button id="export-png" role="menuitem">PNG image (3×)</button>
             <button id="export-webm" role="menuitem">WebM replay</button>
             <button id="export-pic" role="menuitem">PicScript (.pic)</button>
             <button id="export-agi" role="menuitem">Sierra AGI (.agi)</button>
+            <button id="export-view" role="menuitem">Ego VIEW (.agv)</button>
           </div>
         </div>
         <div id="picker-bar" hidden>

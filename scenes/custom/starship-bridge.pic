@@ -152,4 +152,7 @@ hotspot 126, 136, 152, 158, "Cargo Crates", "Standard-issue StarCon supply crate
 item "keycard", 122, 112, "Keycard", "A cyan StarCon magnetic keycard left beside the engineering terminal.", "You swipe the cyan StarCon keycard off the deck!", c: lightcyan, points: 5
 action "use", "console", "You insert the StarCon keycard. The warp drive hums to life and plots a course out of the Xenon sector!", requires: "keycard", missing: "Access denied! The command console flashes: INSERT STARCON KEYCARD.", sets: "warp-ready", points: 10
 
+ego "astronaut"
+npc "b33p", "droid", 52, 118, "Service Droid B33P", "A stout StarCon maintenance droid rolling steadily along the bridge deck.", "BEEP-BOOP! 'Captain, warp power is offline! I spotted the StarCon keycard near the right engineering terminal!'", patrol_x: 108, patrol_y: 118, after_flag: "warp-ready", after_dialogue: "BEEP-WOOHOO! 'Warp drive online! All systems green for hyperspace jump!'", sets: "met-droid", points: 2
+
 frame

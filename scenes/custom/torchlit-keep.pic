@@ -223,4 +223,8 @@ action "unlock", "gate", "With a shriek of rusty iron, the portcullis rises! The
 exit 54, 165, 105, 167, "custom/forest-clearing", 79, 48, "down"
 exit 66, 108, 94, 111, "custom/crystal-vault", 76, 158, "up", requires: "gate-open", blocked: "The iron portcullis is locked tight. Try unlocking the gate once you find its key."
 
+ego "knight"
+npc "sir-aldric", "guard", 42, 128, "Castle Guard", "A stalwart sentry in polished chainmail standing watch beside the royal tapestry.", "'Hail, traveler! The oak chest holds the gate key—if you found a brass key in the clearing, try using it on the chest.'", dir: "right", after_flag: "gate-open", after_dialogue: "'By the crown, you got the old portcullis raised! Fortune favor you in the Crystal Vault!'"
+npc "barnaby", "cat", 36, 158, "Castle Cat", "A sleek black-and-white castle cat padding quietly across the flagstones.", "Purrrr... Barnaby rubs against your boots and flicks his tail toward the chest.", patrol_x: 122, patrol_y: 158
+
 frame

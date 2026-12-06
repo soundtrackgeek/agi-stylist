@@ -1,7 +1,8 @@
 import type { Hotspot } from './animate.ts';
-import { effectiveScenePriority, EGO_WIDTH, type EgoDir, type EgoState } from './ego.ts';
+import { compositeEgo, effectiveScenePriority, EGO_WIDTH, type EgoDir, type EgoState } from './ego.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from './framebuffer.ts';
 import { EGA_PALETTE, priorityForY, type RgbPalette } from './palette.ts';
+import { compositeSpriteCel, getViewCel, resolveView, type SpriteView } from './view.ts';
 
 export interface RoomExit {
   x1: number;
@@ -40,12 +41,33 @@ export interface RoomAction {
   points: number;
 }
 
+export interface RoomNpc {
+  id: string;
+  view: string;
+  x: number;
+  y: number;
+  name: string;
+  description: string;
+  dialogue: string;
+  afterDialogue?: string;
+  afterFlag?: string;
+  patrolX?: number;
+  patrolY?: number;
+  dir?: EgoDir;
+  requires?: string;
+  sets?: string;
+  gives?: string;
+  givesName?: string;
+  points: number;
+}
+
 export interface RoomData {
   title: string;
   hotspots: readonly Hotspot[];
   exits: readonly RoomExit[];
   items: readonly RoomItem[];
   actions: readonly RoomAction[];
+  npcs?: readonly RoomNpc[];
 }
 
 export interface GameState {
@@ -113,6 +135,185 @@ export function visibleItems(items: readonly RoomItem[], game: GameState): RoomI
     if (it.requires && !hasRequirement(game, it.requires)) return false;
     return true;
   });
+}
+
+export function visibleNpcs(npcs: readonly RoomNpc[], game: GameState): RoomNpc[] {
+  return npcs.filter((n) => !n.requires || hasRequirement(game, n.requires));
+}
+
+export interface NpcPose {
+  x: number;
+  y: number;
+  dir: EgoDir;
+  frame: number;
+}
+
+/** Compute an NPC's deterministic position, facing direction, and animation frame at `tick`. */
+export function npcPoseAt(npc: RoomNpc, tick: number): NpcPose {
+  const x2 = npc.patrolX ?? npc.x;
+  const y2 = npc.patrolY ?? npc.y;
+  const dx = x2 - npc.x;
+  const dy = y2 - npc.y;
+  const dist = Math.round(Math.hypot(dx, dy));
+  if (dist < 2) {
+    return {
+      x: npc.x,
+      y: npc.y,
+      dir: npc.dir ?? 'down',
+      frame: Math.floor(tick / 4),
+    };
+  }
+  const pause = 8;
+  const leg = dist;
+  const cycle = 2 * (leg + pause);
+  const phase = ((tick + (npc.x * 3 + npc.y * 5)) % cycle + cycle) % cycle;
+  let t: number;
+  let moving = false;
+  let forward = true;
+  if (phase < leg) {
+    t = phase / leg;
+    moving = true;
+    forward = true;
+  } else if (phase < leg + pause) {
+    t = 1;
+    forward = true;
+  } else if (phase < 2 * leg + pause) {
+    t = 1 - (phase - leg - pause) / leg;
+    moving = true;
+    forward = false;
+  } else {
+    t = 0;
+    forward = false;
+  }
+  const sx = forward ? dx : -dx;
+  const sy = forward ? dy : -dy;
+  let dir: EgoDir = npc.dir ?? 'down';
+  if (Math.abs(sx) >= Math.abs(sy) && sx !== 0) dir = sx > 0 ? 'right' : 'left';
+  else if (sy !== 0) dir = sy > 0 ? 'down' : 'up';
+  return {
+    x: Math.round(npc.x + dx * t),
+    y: Math.round(npc.y + dy * t),
+    dir,
+    frame: moving ? Math.floor(phase / 2) : 0,
+  };
+}
+
+/** Hit-test an AGI pixel `(px, py)` against visible NPCs at `tick`. */
+export function findNpcAt(
+  npcs: readonly RoomNpc[],
+  game: GameState,
+  tick: number,
+  px: number,
+  py: number,
+  customViews?: ReadonlyMap<string, SpriteView>,
+): RoomNpc | undefined {
+  const active = visibleNpcs(npcs, game);
+  // Check front-most (highest foot y) first
+  const sorted = active
+    .map((npc) => ({ npc, pose: npcPoseAt(npc, tick) }))
+    .sort((a, b) => b.pose.y - a.pose.y);
+  for (const { npc, pose } of sorted) {
+    const view = resolveView(npc.view, customViews);
+    const cel = getViewCel(view, pose.dir, pose.frame);
+    const leftX = pose.x - Math.floor(cel.width / 2);
+    const topY = pose.y - cel.height + 1;
+    if (px >= leftX - 1 && px <= leftX + cel.width && py >= topY - 1 && py <= pose.y + 1) {
+      return npc;
+    }
+  }
+  return undefined;
+}
+
+/** Find the closest visible NPC within `maxDist` pixels of Ego. */
+export function findNpcNearEgo(
+  npcs: readonly RoomNpc[],
+  game: GameState,
+  tick: number,
+  ego: Pick<EgoState, 'x' | 'y'>,
+  maxDist = 34,
+): RoomNpc | undefined {
+  const cx = ego.x + Math.floor(EGO_WIDTH / 2);
+  let best: RoomNpc | undefined;
+  let bestDist = maxDist;
+  for (const npc of visibleNpcs(npcs, game)) {
+    const pose = npcPoseAt(npc, tick);
+    const d = Math.hypot(cx - pose.x, ego.y - pose.y);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = npc;
+    }
+  }
+  return best;
+}
+
+/** Trigger dialogue and optional quest rewards (`sets`, `gives`, `points`) for an NPC. */
+export function talkToNpc(npc: RoomNpc, game: GameState): ParserResult {
+  const useAfter = !!(npc.afterDialogue && npc.afterFlag && hasRequirement(game, npc.afterFlag));
+  let stateChanged = false;
+  if (npc.sets && !game.flags.has(npc.sets)) {
+    game.flags.add(npc.sets);
+    stateChanged = true;
+  }
+  if (npc.gives && !game.inventory.has(npc.gives)) {
+    game.inventory.set(npc.gives, npc.givesName ?? titleCaseId(npc.gives));
+    stateChanged = true;
+  }
+  const scored = awardPoints(game, `npc:${npc.id}`, npc.points);
+  if (scored > 0) stateChanged = true;
+  const ptsText = scored ? ` (+${scored} pts!)` : '';
+  const body = useAfter ? npc.afterDialogue! : npc.dialogue;
+  return {
+    title: npc.name,
+    message: `${body}${ptsText}`,
+    scored: scored || undefined,
+    stateChanged: stateChanged || undefined,
+  };
+}
+
+/**
+ * Depth-sort and composite all visible NPCs together with Ego (when active), obeying authentic
+ * Sierra AGI priority occlusion against `priorityFb` and actor-to-actor foot-Y sorting.
+ */
+export function compositeActors(
+  rgba: { [index: number]: number },
+  priorityFb: Framebuffer,
+  opts: {
+    ego: EgoState | null;
+    npcs: readonly RoomNpc[];
+    game: GameState;
+    tick: number;
+    priorityView?: boolean;
+    palette?: RgbPalette;
+    customViews?: ReadonlyMap<string, SpriteView>;
+  },
+): void {
+  type DrawEntry =
+    | { kind: 'ego'; y: number; ego: EgoState }
+    | { kind: 'npc'; y: number; npc: RoomNpc; pose: NpcPose };
+  const list: DrawEntry[] = [];
+  for (const npc of visibleNpcs(opts.npcs, opts.game)) {
+    const pose = npcPoseAt(npc, opts.tick);
+    list.push({ kind: 'npc', y: pose.y, npc, pose });
+  }
+  if (opts.ego) {
+    list.push({ kind: 'ego', y: opts.ego.y, ego: opts.ego });
+  }
+  // Draw back-to-front so actors further down the screen naturally overlap actors behind them
+  list.sort((a, b) => a.y - b.y);
+  for (const entry of list) {
+    if (entry.kind === 'ego') {
+      compositeEgo(rgba, priorityFb, entry.ego, opts.priorityView ?? false, opts.palette ?? EGA_PALETTE, opts.customViews);
+    } else {
+      const view = resolveView(entry.npc.view, opts.customViews);
+      const cel = getViewCel(view, entry.pose.dir, entry.pose.frame);
+      const leftX = entry.pose.x - Math.floor(cel.width / 2);
+      compositeSpriteCel(rgba, priorityFb, cel, leftX, entry.pose.y, priorityForY(entry.pose.y), {
+        priorityView: opts.priorityView ?? false,
+        palette: opts.palette ?? EGA_PALETTE,
+        effectivePriorityFn: effectiveScenePriority,
+      });
+    }
+  }
 }
 
 export type ExitCheck =
@@ -246,7 +447,7 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
   if (verb === 'help') {
     return {
       title: 'Sierra Parser Commands',
-      message: 'Try: LOOK [object], TAKE <item>, OPEN/UNLOCK <object>, USE <item> ON <object>, INV, or RESET. Walk with Arrows/WASD or click the scene.',
+      message: 'Try: LOOK [object], TALK [npc], TAKE <item>, OPEN/UNLOCK <object>, USE <item> ON <object>, INV, or RESET. Walk with Arrows/WASD or click.',
     };
   }
 
@@ -269,13 +470,16 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
   }
 
   const visItems = visibleItems(room.items, game);
+  const visNpcs = visibleNpcs(room.npcs ?? [], game);
 
   if (verb === 'look') {
     if (!rest || rest === 'around' || rest === 'room') {
-      const things = [...new Set([...room.hotspots.map((h) => h.name), ...visItems.map((i) => i.name)])];
+      const things = [...new Set([...room.hotspots.map((h) => h.name), ...visNpcs.map((n) => n.name), ...visItems.map((i) => i.name)])];
       const suffix = things.length ? ` You notice: ${things.join(', ')}.` : '';
       return { title: room.title, message: `You are in ${room.title}.${suffix}` };
     }
+    const npc = visNpcs.find((n) => matchesName(rest, n.name) || matchesName(rest, n.id) || matchesName(rest, n.view));
+    if (npc) return { title: npc.name, message: npc.description };
     const item = visItems.find((i) => matchesName(rest, i.name) || matchesName(rest, i.id));
     if (item) return { title: item.name, message: item.description };
     for (const [id, name] of game.inventory) {
@@ -286,6 +490,22 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
     const hs = room.hotspots.find((h) => matchesName(rest, h.name));
     if (hs) return { title: hs.name, message: hs.description };
     return { title: 'Look', message: `You see no "${rest}" here.` };
+  }
+
+  if (verb === 'talk') {
+    const target = rest.replace(/^(?:to|with|at|the|a|an)\s+/g, '').trim();
+    if (!target) {
+      if (visNpcs.length === 1) return talkToNpc(visNpcs[0], game);
+      if (ego) {
+        const near = findNpcNearEgo(visNpcs, game, 0, ego, 48);
+        if (near) return talkToNpc(near, game);
+      }
+      if (visNpcs.length === 0) return { title: 'Talk', message: 'There is no one here to talk to.' };
+      return { title: 'Talk', message: `Talk to whom? (${visNpcs.map((n) => n.name).join(', ')})` };
+    }
+    const npc = visNpcs.find((n) => matchesName(target, n.name) || matchesName(target, n.id) || matchesName(target, n.view));
+    if (!npc) return { title: 'Talk', message: `You see no "${target}" here to talk to.` };
+    return talkToNpc(npc, game);
   }
 
   if (verb === 'take') {

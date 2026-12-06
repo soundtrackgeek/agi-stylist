@@ -93,4 +93,7 @@ if flag("gate-open") {
 item "brass-key", 62, 78, "Brass Key", "A tarnished brass key tucked beside the grey boulder.", "You reach down and scoop up the tarnished brass key!", c: yellow, points: 5
 exit 74, 40, 92, 43, "custom/torchlit-keep", 76, 158, "up"
 
+ego "knight"
+npc "eldrin", "wizard", 104, 150, "Old Wizard", "A bearded sage in star-spangled robes leaning on an oak staff beside the wildflowers.", "'Greetings, adventurer! A tarnished brass key glints beside the grey boulder—claim it and follow the trail north to Torchlit Keep.'", dir: "left", after_flag: "taken:brass-key", after_dialogue: "'Well met! With that brass key in hand, march north up the dirt trail to the Torchlit Keep!'"
+
 frame

@@ -1,13 +1,29 @@
-import { checkExit, createGameState, deserializeGameState, runParserCommand, serializeGameState, type GameState, type RoomAction, type RoomExit, type RoomItem } from '../engine/adventure.ts';
+import {
+  checkExit,
+  createGameState,
+  deserializeGameState,
+  findNpcAt,
+  findNpcNearEgo,
+  runParserCommand,
+  serializeGameState,
+  talkToNpc,
+  type GameState,
+  type ParserResult,
+  type RoomAction,
+  type RoomExit,
+  type RoomItem,
+  type RoomNpc,
+} from '../engine/adventure.ts';
 import { findHotspot, type Hotspot, type SceneAnimation } from '../engine/animate.ts';
 import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoDir, type EgoState } from '../engine/ego.ts';
 import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
 import { DISPLAY_PALETTES, PALETTE_IDS, rgbToIndex, type PaletteId } from '../engine/palette.ts';
+import { BUILTIN_VIEW_IDS, resolveView, type SpriteView } from '../engine/view.ts';
 import { compileProgram, declaredVariants, formatDiagnostic, parse, PicError, type CompileResult } from '../lang/index.ts';
 import { SHOW_AGI_BYTES } from './config.ts';
-import { downloadAgiBinary, downloadPicScript, downloadPng, recordReplayWebm } from './export.ts';
+import { downloadAgiBinary, downloadAgiView, downloadPicScript, downloadPng, recordReplayWebm } from './export.ts';
 import { clientToPicCoord, drawPickerOverlay, formatHoverReadout, formatSnippet, type PicPoint, type SnippetKind } from './picker.ts';
 import { LISTED, SCENES, stdlibProgram, type SceneEntry } from './scenes.ts';
 import { Stage } from './sketch.ts';
@@ -60,9 +76,14 @@ const state = {
   exits: [] as RoomExit[],
   items: [] as RoomItem[],
   actions: [] as RoomAction[],
+  npcs: [] as RoomNpc[],
+  sprites: new Map<string, SpriteView>(),
+  sceneEgoView: undefined as string | undefined,
+  costumeOverride: 'auto',
   game: loadSavedGame() as GameState,
   pendingSpawn: null as { sceneId: string; x: number; y: number; dir?: EgoDir } | null,
   hoveredHotspot: undefined as Hotspot | undefined,
+  hoveredNpc: undefined as RoomNpc | undefined,
   walking: false,
   ego: null as EgoState | null,
   walkTarget: null as { x: number; y: number } | null,
@@ -319,6 +340,9 @@ function loadScene() {
     state.exits = state.result.exits;
     state.items = state.result.items;
     state.actions = state.result.actions;
+    state.npcs = state.result.npcs;
+    state.sprites = new Map(state.result.sprites.map((s) => [s.id, s]));
+    state.sceneEgoView = state.result.egoView;
   } catch (e) {
     if (!(e instanceof PicError)) throw e;
     errors = [e.message];
@@ -329,6 +353,9 @@ function loadScene() {
     state.exits = [];
     state.items = [];
     state.actions = [];
+    state.npcs = [];
+    state.sprites = new Map();
+    state.sceneEgoView = undefined;
     const el = $('source').querySelector<HTMLElement>(`.ln[data-n="${e.loc.line}"]`);
     el?.classList.add('current');
   }
@@ -358,8 +385,11 @@ function loadScene() {
   stage.animations = state.animations;
   stage.animateEnabled = state.animateEnabled;
   stage.setItems(state.items, state.game);
+  stage.setActors(state.npcs, state.sprites, state.game);
+  syncCostumeSelect();
   hideAgiDialog();
   state.hoveredHotspot = undefined;
+  state.hoveredNpc = undefined;
   $('stage').classList.remove('inspectable');
   renderHotspotLayer();
   if (state.pendingSpawn && state.pendingSpawn.sceneId === scene.id) {
@@ -812,6 +842,33 @@ function updateParserScore() {
   $('parser-score').textContent = `Score: ${state.game.score}`;
 }
 
+function activeEgoView(): string {
+  if (state.costumeOverride !== 'auto') return state.costumeOverride;
+  return state.sceneEgoView ?? 'knight';
+}
+
+function syncCostumeSelect() {
+  const sel = $<HTMLSelectElement>('costume-select');
+  // Remove any previously injected custom sprite options
+  for (const opt of [...sel.querySelectorAll('option[data-custom]')]) opt.remove();
+  for (const s of state.sprites.values()) {
+    if ((BUILTIN_VIEW_IDS as readonly string[]).includes(s.id)) continue;
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.dataset.custom = '1';
+    opt.textContent = `${s.id} (custom)`;
+    sel.append(opt);
+  }
+  const autoOpt = sel.querySelector<HTMLOptionElement>('option[value="auto"]');
+  if (autoOpt) {
+    autoOpt.textContent = state.sceneEgoView ? `Auto (${state.sceneEgoView})` : 'Auto (knight)';
+  }
+  if (state.costumeOverride !== 'auto' && !sel.querySelector(`option[value="${CSS.escape(state.costumeOverride)}"]`)) {
+    state.costumeOverride = 'auto';
+  }
+  sel.value = state.costumeOverride;
+}
+
 function currentRoomData() {
   const scene = SCENES[state.index];
   return {
@@ -820,6 +877,7 @@ function currentRoomData() {
     exits: state.exits,
     items: state.items,
     actions: state.actions,
+    npcs: state.npcs,
   };
 }
 
@@ -834,10 +892,19 @@ function refreshDynamicRoom() {
     state.exits = r.exits;
     state.items = r.items;
     state.actions = r.actions;
+    state.npcs = r.npcs;
+    state.sprites = new Map(r.sprites.map((s) => [s.id, s]));
+    state.sceneEgoView = r.egoView;
     state.finalHash = execute(state.ops).hash();
     stage.replaceFinished(state.ops);
     stage.animations = state.animations;
     stage.setItems(state.items, state.game);
+    stage.setActors(state.npcs, state.sprites, state.game);
+    if (state.ego) {
+      state.ego.viewId = activeEgoView();
+      stage.ego = state.ego;
+    }
+    syncCostumeSelect();
     renderHotspotLayer();
     renderEgoStatus();
     if (state.compare) void renderCompare();
@@ -846,11 +913,11 @@ function refreshDynamicRoom() {
   }
 }
 
-function submitParserCommand(raw: string) {
-  const res = runParserCommand(raw, currentRoomData(), state.game, state.ego ?? undefined);
+function applyParserResult(res: ParserResult) {
   if (res.reset) {
     state.game = createGameState();
     stage.setItems(state.items, state.game);
+    stage.setActors(state.npcs, state.sprites, state.game);
   }
   if (res.stateChanged) {
     saveGame(state.game);
@@ -860,6 +927,10 @@ function submitParserCommand(raw: string) {
   updateParserScore();
   stage.invalidate();
   showAgiDialog(res.title, res.message);
+}
+
+function submitParserCommand(raw: string) {
+  applyParserResult(runParserCommand(raw, currentRoomData(), state.game, state.ego ?? undefined));
 }
 
 /** Find a hotspot at Ego's position or within a short reach around Ego (for pressing 'l' while walking). */
@@ -1062,7 +1133,7 @@ function setWalking(on: boolean, spawn?: { x: number; y: number; dir?: EgoDir })
   }
   if (state.awaitingRasterize) rasterize(false);
   if (!stage.done) stage.finish();
-  state.ego = createEgo(stage.priorityFramebuffer, spawn?.x, spawn?.y);
+  state.ego = createEgo(stage.priorityFramebuffer, spawn?.x, spawn?.y, activeEgoView());
   if (spawn?.dir) state.ego.dir = spawn.dir;
   stage.ego = state.ego;
   updateParserScore();
@@ -1130,20 +1201,29 @@ $('stage').addEventListener('pointermove', (e) => {
     renderPickerStatus();
     return;
   }
-  if (!state.awaitingRasterize && state.hotspots.length) {
-    const hit = pt ? findHotspot(state.hotspots, pt.x, pt.y) : undefined;
-    if (hit !== state.hoveredHotspot) {
+  if (!state.awaitingRasterize && (state.hotspots.length || state.npcs.length)) {
+    const npcHit = pt && stage.done && state.npcs.length ? findNpcAt(state.npcs, state.game, stage.animTick, pt.x, pt.y, state.sprites) : undefined;
+    const hit = !npcHit && pt ? findHotspot(state.hotspots, pt.x, pt.y) : undefined;
+    if (npcHit !== state.hoveredNpc || hit !== state.hoveredHotspot) {
+      state.hoveredNpc = npcHit;
       state.hoveredHotspot = hit;
-      $('stage').classList.toggle('inspectable', !!hit);
+      $('stage').classList.toggle('inspectable', !!(npcHit || hit));
       if (!state.walking) {
-        $('stats').textContent = hit ? `Look: ${hit.name}` : state.result && SHOW_AGI_BYTES ? `~${estimateAgiBytes(state.result.ops)} AGI bytes` : '';
+        $('stats').textContent = npcHit
+          ? `Talk: ${npcHit.name}`
+          : hit
+            ? `Look: ${hit.name}`
+            : state.result && SHOW_AGI_BYTES
+              ? `~${estimateAgiBytes(state.result.ops)} AGI bytes`
+              : '';
       }
     }
   }
 });
 $('stage').addEventListener('pointerleave', () => {
-  if (state.hoveredHotspot) {
+  if (state.hoveredHotspot || state.hoveredNpc) {
     state.hoveredHotspot = undefined;
+    state.hoveredNpc = undefined;
     $('stage').classList.remove('inspectable');
     if (!state.walking && !state.picker) {
       $('stats').textContent = state.result && SHOW_AGI_BYTES ? `~${estimateAgiBytes(state.result.ops)} AGI bytes` : '';
@@ -1155,10 +1235,16 @@ $('stage').addEventListener('pointerleave', () => {
   renderPickerStatus();
 });
 $('stage').addEventListener('contextmenu', (e) => {
-  if (!state.hotspots.length) return;
+  if (!state.hotspots.length && !state.npcs.length) return;
   const canvas = stage.canvas;
   if (!canvas) return;
   const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
+  const npcHit = pt && stage.done && state.npcs.length ? findNpcAt(state.npcs, state.game, stage.animTick, pt.x, pt.y, state.sprites) : undefined;
+  if (npcHit) {
+    e.preventDefault();
+    showAgiDialog(npcHit.name, npcHit.description);
+    return;
+  }
   const hit = pt ? findHotspot(state.hotspots, pt.x, pt.y) : undefined;
   if (hit) {
     e.preventDefault();
@@ -1178,6 +1264,12 @@ $('stage').addEventListener('click', (e) => {
     state.pickedPoints.push(pt);
     renderPickerOverlay();
     renderPickerStatus();
+    return;
+  }
+  const npcHit = !state.awaitingRasterize && stage.done && state.npcs.length ? findNpcAt(state.npcs, state.game, stage.animTick, pt.x, pt.y, state.sprites) : undefined;
+  if (npcHit) {
+    state.walkTarget = null;
+    applyParserResult(talkToNpc(npcHit, state.game));
     return;
   }
   if (state.walking && state.ego) {
@@ -1208,6 +1300,13 @@ $<HTMLSelectElement>('palette-select').onchange = (e) => {
   state.palette = (e.target as HTMLSelectElement).value as PaletteId;
   applyDisplayEffects();
   history.replaceState(null, '', routeFor(state.index, state.variant));
+};
+$<HTMLSelectElement>('costume-select').onchange = (e) => {
+  state.costumeOverride = (e.target as HTMLSelectElement).value;
+  if (state.ego) {
+    state.ego.viewId = activeEgoView();
+    stage.ego = state.ego;
+  }
 };
 $('priority-toggle').onclick = () => {
   state.showPriority = !state.showPriority;
@@ -1273,6 +1372,14 @@ $('export-agi').onclick = () => {
   const tags = [encoded.bakedMode, ...(encoded.hasPriority ? ['priority'] : [])].join(', ');
   appendLog(`Exported ${filename} (${encoded.bytes.length} bytes, ${tags})`);
 };
+$('export-view').onclick = () => {
+  openPopover(null);
+  const viewId = activeEgoView();
+  const view = resolveView(viewId, state.sprites);
+  const filename = `${view.id}.agv`;
+  const bytes = downloadAgiView(view, filename);
+  appendLog(`Exported Sierra AGI VIEW ${filename} (${bytes} bytes, ${view.loops.length} loops)`);
+};
 $('edit').onclick = () => setEditing(!state.editing);
 $('run').onclick = runEditor;
 $('editor').addEventListener('keydown', (e) => {
@@ -1308,9 +1415,21 @@ window.addEventListener('keydown', (e) => {
     }
     if (low === 'l') {
       e.preventDefault();
+      const nearNpc = state.ego ? findNpcNearEgo(state.npcs, state.game, stage.animTick, state.ego) : undefined;
+      if (nearNpc) {
+        showAgiDialog(nearNpc.name, nearNpc.description);
+        return;
+      }
       const near = hotspotNearEgo();
       if (near) showAgiDialog(near.name, near.description);
       else showAgiDialog('Look', 'You see nothing unusual right here.');
+      return;
+    }
+    if (low === 't') {
+      e.preventDefault();
+      const nearNpc = state.ego ? findNpcNearEgo(state.npcs, state.game, stage.animTick, state.ego, 44) : undefined;
+      if (nearNpc) applyParserResult(talkToNpc(nearNpc, state.game));
+      else showAgiDialog('Talk', 'There is no one close enough to talk to.');
       return;
     }
     if (e.key === '/' || e.key === 'Enter') {
@@ -1375,6 +1494,8 @@ declare global {
         score: number;
         flags: string[];
         inventory: string[];
+        egoView: string;
+        npcs: string[];
       };
     };
   }
@@ -1397,6 +1518,8 @@ window.__kq = {
     score: state.game.score,
     flags: [...state.game.flags],
     inventory: [...state.game.inventory.keys()],
+    egoView: activeEgoView(),
+    npcs: state.npcs.map((n) => n.id),
   }),
 };
 

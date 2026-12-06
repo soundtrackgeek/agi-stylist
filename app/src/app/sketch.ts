@@ -1,11 +1,12 @@
 import p5 from 'p5';
-import { compositeItems, visibleItems, type GameState, type RoomItem } from '../engine/adventure.ts';
+import { compositeActors, compositeItems, visibleItems, visibleNpcs, type GameState, type RoomItem, type RoomNpc } from '../engine/adventure.ts';
 import { compositeAnimations, type SceneAnimation } from '../engine/animate.ts';
-import { compositeEgo, type EgoState } from '../engine/ego.ts';
+import type { EgoState } from '../engine/ego.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
 import { EGA_PALETTE, type RgbPalette } from '../engine/palette.ts';
 import { Playback } from '../engine/playback.ts';
+import type { SpriteView } from '../engine/view.ts';
 
 // p5's "friendly errors" are a beginner's aid that, in development builds, scans every script on the
 // page for functions named like p5's own and warns about them (PicScript's `line` among them). This
@@ -33,6 +34,8 @@ export class Stage {
   private _ego: EgoState | null = null;
   private _animations: readonly SceneAnimation[] = [];
   private _items: readonly RoomItem[] = [];
+  private _npcs: readonly RoomNpc[] = [];
+  private _customViews: ReadonlyMap<string, SpriteView> = new Map();
   private _game: GameState | null = null;
   private _animateEnabled = true;
   private lastAnimTick = -1;
@@ -131,6 +134,17 @@ export class Stage {
     this.dirty = true;
   }
 
+  setActors(npcs: readonly RoomNpc[], customViews: ReadonlyMap<string, SpriteView>, game: GameState): void {
+    this._npcs = npcs;
+    this._customViews = customViews;
+    this._game = game;
+    this.dirty = true;
+  }
+
+  get animTick(): number {
+    return Math.max(0, this.lastAnimTick);
+  }
+
   invalidate(): void {
     this.dirty = true;
   }
@@ -207,7 +221,8 @@ export class Stage {
       this.changed();
     }
     const hasVisibleItems = !!this._game && visibleItems(this._items, this._game).length > 0;
-    const animActive = !this._showPriority && this.done && this._animateEnabled && (this._animations.length > 0 || hasVisibleItems);
+    const hasVisibleNpcs = !!this._game && visibleNpcs(this._npcs, this._game).length > 0;
+    const animActive = this.done && this._animateEnabled && (this._animations.length > 0 || hasVisibleItems || hasVisibleNpcs);
     if (animActive) {
       const tick = Math.floor(performance.now() / 130);
       if (tick !== this.lastAnimTick) {
@@ -223,11 +238,23 @@ export class Stage {
     const touched = this.play.touched;
     if (!this._showPriority && this.overlay && !this.done) for (let i = 0; i < touched.length; i++) if (!touched[i]) this.img.pixels[i * 4 + 3] = 0;
     const tick = Math.max(0, this.lastAnimTick);
-    if (animActive && this._animations.length > 0) compositeAnimations(this.img.pixels, this.play.fb, this._animations, tick, this._palette);
+    if (!this._showPriority && animActive && this._animations.length > 0) {
+      compositeAnimations(this.img.pixels, this.play.fb, this._animations, tick, this._palette);
+    }
     if (!this._showPriority && this.done && this._game && this._items.length > 0) {
       compositeItems(this.img.pixels, this.play.priorityFb, this._items, this._game, tick, this._palette);
     }
-    if (this._ego) compositeEgo(this.img.pixels, this.play.priorityFb, this._ego, this._showPriority, this._palette);
+    if (this._game && (this._ego || (this.done && this._npcs.length > 0))) {
+      compositeActors(this.img.pixels, this.play.priorityFb, {
+        ego: this._ego,
+        npcs: this.done ? this._npcs : [],
+        game: this._game,
+        tick,
+        priorityView: this._showPriority,
+        palette: this._palette,
+        customViews: this._customViews,
+      });
+    }
     this.img.updatePixels();
     this.p.clear();
     this.p.image(this.img, 0, 0, this.p.width, this.p.height);

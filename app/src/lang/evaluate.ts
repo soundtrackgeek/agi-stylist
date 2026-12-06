@@ -1,10 +1,11 @@
-import type { RoomAction, RoomExit, RoomItem } from '../engine/adventure.ts';
+import type { RoomAction, RoomExit, RoomItem, RoomNpc } from '../engine/adventure.ts';
 import type { AnimationKind, Hotspot, SceneAnimation } from '../engine/animate.ts';
 import { MAX_TEXTURE, type PenShape } from '../engine/brush.ts';
 import type { EgoDir } from '../engine/ego.ts';
 import { PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op, SourceRef } from '../engine/ops.ts';
 import { COLOR_ALIASES, COLOR_NAMES, priorityForY } from '../engine/palette.ts';
+import { createViewFromAscii, type SpriteView } from '../engine/view.ts';
 import type { Arg, Expr, Program, Stmt } from './ast.ts';
 import { PicError, type Diagnostic, type Loc } from './errors.ts';
 import { parse } from './parser.ts';
@@ -99,6 +100,9 @@ export interface CompileResult {
   exits: RoomExit[];
   items: RoomItem[];
   actions: RoomAction[];
+  npcs: RoomNpc[];
+  sprites: SpriteView[];
+  egoView?: string;
   /** True when the scene queried adventure state (`flag()` or `has()`), so state changes can alter its visuals. */
   dynamic: boolean;
 }
@@ -140,6 +144,9 @@ export function compileProgram(program: Program, opts: CompileOptions = {}): Com
     exits: interp.exits,
     items: interp.items,
     actions: interp.actions,
+    npcs: interp.npcs,
+    sprites: [...interp.sprites.values()],
+    egoView: interp.egoView,
     dynamic: interp.dynamic,
   };
 }
@@ -195,6 +202,9 @@ class Interpreter {
   readonly exits: RoomExit[] = [];
   readonly items: RoomItem[] = [];
   readonly actions: RoomAction[] = [];
+  readonly npcs: RoomNpc[] = [];
+  readonly sprites = new Map<string, SpriteView>();
+  egoView?: string;
   dynamic = false;
   title?: string;
 
@@ -828,6 +838,89 @@ class Interpreter {
       if (typeof a[0] !== 'string') throw new PicError('has item id must be a string', at);
       this.dynamic = true;
       return this.activeInventory.has(a[0]);
+    });
+    def('ego', (a, n, at) => {
+      noNamed('ego', n, at);
+      arity('ego', a, 1, 1, at);
+      if (typeof a[0] !== 'string' || !a[0].trim()) throw new PicError('ego costume name must be a non-empty string', at);
+      this.egoView = a[0].trim();
+      return null;
+    });
+    def('sprite', (a, n, at) => {
+      arity('sprite', a, 2, 16, at);
+      for (const k of Object.keys(n)) {
+        if (k !== 'desc' && k !== 'description') throw new PicError(`sprite has no named argument '${k}'`, at);
+      }
+      if (typeof a[0] !== 'string' || !a[0].trim()) throw new PicError('sprite name must be a non-empty string', at);
+      const frames: string[][] = [];
+      const parseFrame = (v: Value): string[] => {
+        if (!Array.isArray(v) || v.length === 0 || !v.every((r) => typeof r === 'string')) {
+          throw new PicError('sprite frame must be a non-empty list of pixel-row strings', at);
+        }
+        return v as string[];
+      };
+      // Accept either sprite("name", [row1, row2], [row1, row2]) or sprite("name", [[row1, row2], ...])
+      if (a.length === 2 && Array.isArray(a[1]) && a[1].length > 0 && Array.isArray(a[1][0])) {
+        for (const f of a[1]) frames.push(parseFrame(f));
+      } else {
+        for (let i = 1; i < a.length; i++) frames.push(parseFrame(a[i]));
+      }
+      const descRaw = n.desc ?? n.description;
+      if (descRaw !== undefined && typeof descRaw !== 'string') throw new PicError('sprite description must be a string', at);
+      const id = a[0].trim();
+      this.sprites.set(id, createViewFromAscii(id, { right: frames, description: descRaw as string | undefined }));
+      return null;
+    });
+    def('npc', (a, n, at) => {
+      arity('npc', a, 7, 7, at);
+      const allowed = new Set(['patrol_x', 'patrol_y', 'dir', 'requires', 'after_flag', 'after_dialogue', 'sets', 'gives', 'gives_name', 'points']);
+      for (const k of Object.keys(n)) {
+        if (!allowed.has(k)) throw new PicError(`npc has no named argument '${k}'`, at);
+      }
+      if (
+        typeof a[0] !== 'string' ||
+        typeof a[1] !== 'string' ||
+        typeof a[4] !== 'string' ||
+        typeof a[5] !== 'string' ||
+        typeof a[6] !== 'string'
+      ) {
+        throw new PicError('npc id, view, name, description and dialogue must be strings', at);
+      }
+      const x = Math.max(0, Math.min(PIC_WIDTH - 1, Math.round(this.num(a[2], at, 'npc x'))));
+      const y = Math.max(0, Math.min(PIC_HEIGHT - 1, Math.round(this.num(a[3], at, 'npc y'))));
+      const patrolX = n.patrol_x !== undefined ? Math.max(0, Math.min(PIC_WIDTH - 1, Math.round(this.num(n.patrol_x, at, 'npc patrol_x')))) : undefined;
+      const patrolY = n.patrol_y !== undefined ? Math.max(0, Math.min(PIC_HEIGHT - 1, Math.round(this.num(n.patrol_y, at, 'npc patrol_y')))) : undefined;
+      let dir: EgoDir | undefined;
+      if (n.dir !== undefined) {
+        if (n.dir !== 'up' && n.dir !== 'down' && n.dir !== 'left' && n.dir !== 'right') {
+          throw new PicError(`npc dir must be "up", "down", "left" or "right" (got ${show(n.dir)})`, at);
+        }
+        dir = n.dir;
+      }
+      for (const k of ['requires', 'after_flag', 'after_dialogue', 'sets', 'gives', 'gives_name'] as const) {
+        if (n[k] !== undefined && typeof n[k] !== 'string') throw new PicError(`npc ${k} must be a string`, at);
+      }
+      const points = n.points !== undefined ? Math.round(this.num(n.points, at, 'npc points')) : 0;
+      this.npcs.push({
+        id: a[0],
+        view: a[1],
+        x,
+        y,
+        name: a[4],
+        description: a[5],
+        dialogue: a[6],
+        patrolX,
+        patrolY,
+        dir,
+        requires: n.requires as string | undefined,
+        afterFlag: n.after_flag as string | undefined,
+        afterDialogue: n.after_dialogue as string | undefined,
+        sets: n.sets as string | undefined,
+        gives: n.gives as string | undefined,
+        givesName: n.gives_name as string | undefined,
+        points,
+      });
+      return null;
     });
     def('line', (a, n, at) => {
       noNamed('line', n, at);

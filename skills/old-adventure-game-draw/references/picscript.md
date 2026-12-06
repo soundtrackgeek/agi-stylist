@@ -107,6 +107,9 @@ All drawing uses the **current colour**, set with `color`.
 | `action "verb", "target", "msg"` | parser puzzle rule; optional `requires:`, `missing:`, `gives:`, `gives_name:`, `sets:`, `points:` |
 | `flag("name")` | returns `true` when adventure flag `"name"` is currently set (re-renders room visuals live when toggled) |
 | `has("id")` | returns `true` when item `"id"` is currently in the player's inventory |
+| `ego "view"` | choose Ego's sprite costume for this room: `"knight"`, `"astronaut"`, `"wizard"`, `"guard"`, `"droid"`, `"cat"`, or a custom `sprite` name |
+| `sprite "name", rows [, rows2...]` | define a custom ASCII EGA pixel-art sprite (`.` transparent; `K B G C R M O L D b g c r m Y W` for EGA 0–15) usable by `npc` or `ego` |
+| `npc "id", "view", x,y, "Name", "Desc", "Dialogue"` | interactive room character with priority occlusion & `talk` dialogue; optional `patrol_x:`, `patrol_y:`, `dir:`, `requires:`, `after_flag:`, `after_dialogue:`, `sets:`, `gives:`, `gives_name:`, `points:` |
 | `line x,y  x,y ...` | polyline through the points; a single point plots one pixel. Accepts lists of points too: `line pts` |
 | `stroke x,y  x,y ...` | like `line`, but the parts that leave the picture are clipped away (silently) instead of being bent onto the edge. Use it for lines meant to run off-screen, e.g. `stroke arc(...)`. A single point draws a dot (nothing if it is off the picture) |
 | `outline x,y  x,y  x,y ...` | closed polyline (back to the first point). Edges running off the picture are clipped, not clamped, so it is the right way to outline a shape that runs off-screen |
