@@ -1,0 +1,113 @@
+# Starship Bridge (Space Quest style): showcases the sci-fi stdlib (viewport, planet,
+# starfield, bulkhead, airlock, console, crates), priority depth, twinkling stars,
+# clickable Sierra hotspots, and a quick warp-drive puzzle.
+scene "Starship Bridge (Arcada)"
+variants normal, alert
+
+# ---- metallic bridge shell: [back, left, right, ceiling, floor] ----
+let r = room(24, 20, 135, 108)
+
+# Ceiling with recessed lighting strip
+color darkgrey
+polygon r[3]
+color lightcyan
+rect 52, 6, 107, 10
+color black
+outline r[3]
+
+# Back bulkhead wall
+bulkhead 24, 20, 135, 108, lightgrey, darkgrey
+
+# Left & right sloped side bulkheads
+color darkgrey
+polygon r[1]
+polygon r[2]
+color black
+outline r[1]
+outline r[2]
+for y in [38, 62, 86] {
+  line 0, y - 8, 24, y
+  line 135, y, 159, y - 8
+}
+
+# Deck grating floor
+color darkgrey
+polygon r[4]
+color lightgrey
+polygon 34, 108, 125, 108, 146, 167, 13, 167
+color cyan
+line 34, 108, 13, 167
+line 125, 108, 146, 167
+color darkgrey
+for y in [118, 132, 148] {
+  line 20, y, 139, y
+}
+color black
+outline r[4]
+
+# ---- main panoramic bridge viewport with ringed planet & starfield ----
+viewport 48, 26, 112, 74, darkgrey, lightgrey, seed: 9
+planet 72, 49, 13, lightred, red, true
+planet 99, 41, 6, lightcyan, blue, false
+animate "twinkle", 58, 36, c: white
+animate "twinkle", 88, 62, c: lightcyan
+animate "twinkle", 104, 58, c: yellow
+
+# ---- left airlock blast door ----
+airlock 34, 48, 18, 108, lightgrey, darkgrey
+
+# ---- flanking computer banks ----
+console 52, 78, 76, 108, lightgrey, blue, seed: 2
+console 84, 78, 108, 108, lightgrey, blue, seed: 5
+console 114, 76, 132, 108, darkgrey, green, seed: 8
+
+# ---- foreground captain's command console (base y = 144 → priority 13, Ego walks behind!) ----
+priority priority_at(144)
+console 62, 124, 98, 144, lightgrey, blue, seed: 11
+nopriority
+
+# ---- foreground cargo crates on the right deck (base y = 154 → priority 13) ----
+priority priority_at(154)
+crates 134, 154, 14, 16, brown, yellow
+crates 145, 158, 12, 12, darkgrey, lightgrey
+nopriority
+
+# ---- invisible AGI control lines ----
+nocolor
+priority 0
+line 24, 109, 135, 109
+line 24, 109, 0, 167
+line 135, 109, 159, 167
+# Command console & crate footprints
+line 61, 144, 99, 144
+line 127, 154, 151, 158
+# Airlock trigger (2 = green)
+priority 2
+line 26, 110, 42, 110
+nopriority
+
+# ---- red alert variant ----
+if variant == "alert" {
+  remap {
+    lightgrey: red,
+    darkgrey: black,
+    blue: red,
+    lightcyan: lightred,
+    cyan: red,
+    lightgreen: lightred
+  }
+  animate "twinkle", 80, 8, c: lightred
+  animate "twinkle", 34, 50, c: yellow
+}
+
+# ---- clickable Sierra hotspots & Space Quest mini-puzzle ----
+hotspot 48, 26, 112, 74, "Main Viewport", "Through the reinforced transparisteel window, a ringed crimson gas giant hangs silently in the void."
+hotspot 25, 48, 43, 108, "Airlock Door", "A heavy sliding blast door marked DECK B. Its green status lamp hums quietly."
+hotspot 62, 124, 98, 144, "Command Console", "The central navigation console. Blinking EGA readouts track orbital telemetry and warp power."
+hotspot 52, 78, 108, 108, "Science Stations", "Twin sensor consoles displaying jagged cyan oscilloscope waves."
+hotspot 126, 136, 152, 158, "Cargo Crates", "Standard-issue StarCon supply crates bolted to the deck grating."
+
+item "keycard", 122, 112, "Keycard", "A cyan StarCon magnetic keycard left beside the engineering terminal.", "You swipe the cyan StarCon keycard off the deck!", c: lightcyan, points: 5
+action "use", "console", "You insert the StarCon keycard. The warp drive hums to life and plots a course out of the Xenon sector!", requires: "keycard", missing: "Access denied! The command console flashes: INSERT STARCON KEYCARD.", sets: "warp-ready", points: 10
+
+frame

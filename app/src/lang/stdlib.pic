@@ -1408,3 +1408,171 @@ fn stars(n = 25, top = 1, bottom = 14, seed = 7, c = white) {
     line 1 + noise(seed, k) * 157, top + noise(seed + 1, k) * (bottom - top)
   }
 }
+
+# ---------------------------------------------------------------------------
+# sci-fi and interiors
+
+# Deep-space starfield filling the box (x1, y1)-(x2, y2): black void with multi-hued stars.
+fn starfield(x1, y1, x2, y2, n = 45, seed = 1) {
+  color black
+  rect x1, y1, x2, y2
+  let cols = [white, white, lightcyan, lightblue, darkgrey]
+  for k in 0..n {
+    let sx = x1 + 1 + floor(noise(seed, k) * max(1, x2 - x1 - 2))
+    let sy = y1 + 1 + floor(noise(seed + 1, k) * max(1, y2 - y1 - 2))
+    color cols[floor(noise(seed + 2, k) * len(cols))]
+    line sx, sy
+  }
+}
+
+# Alien planet centred at (cx, cy) with vertical radius r (2:1 aspect aware), crescent shadow
+# and optional tilted ring (ring = true).
+fn planet(cx, cy, r = 14, c = lightred, shade = red, ring = false) {
+  let rx = max(2, round(r * 0.55))
+  if ring {
+    color yellow
+    stroke cx - rx * 1.9, cy + r * 0.35, cx + rx * 1.9, cy - r * 0.35
+    color brown
+    stroke cx - rx * 1.8, cy + r * 0.35 + 1, cx + rx * 1.8, cy - r * 0.35 + 1
+  }
+  color c
+  ellipse cx, cy, rx, r
+  color shade
+  ellipse cx + max(1, round(rx * 0.25)), cy + 1, max(1, round(rx * 0.72)), max(2, round(r * 0.85))
+  color c
+  ellipse cx - max(1, round(rx * 0.15)), cy - 1, max(1, round(rx * 0.72)), max(2, round(r * 0.82))
+  color black
+  outline arc(cx, cy, rx, r, 0, 360, 24)
+  if ring {
+    color yellow
+    stroke cx - rx * 1.6, cy + r * 0.3, cx + rx * 0.9, cy - r * 0.18
+  }
+}
+
+# Beveled starship observation window framing a deep-space starfield from (x1, y1) to (x2, y2).
+fn viewport(x1, y1, x2, y2, frame_c = darkgrey, trim = lightgrey, seed = 3) {
+  color frame_c
+  rect x1, y1, x2, y2
+  color trim
+  line x1 + 1, y1 + 1, x2 - 1, y1 + 1, x2 - 1, y2 - 1, x1 + 1, y2 - 1, x1 + 1, y1 + 1
+  starfield(x1 + 3, y1 + 3, x2 - 3, y2 - 3, 40, seed)
+  color black
+  line x1, y1, x2, y1, x2, y2, x1, y2, x1, y1
+  line x1 + 3, y1 + 3, x2 - 3, y1 + 3, x2 - 3, y2 - 3, x1 + 3, y2 - 3, x1 + 3, y1 + 3
+}
+
+# Retro sci-fi control console / computer bank from (x1, y1) to (x2, y2) with CRT display and
+# blinking EGA indicator buttons.
+fn console(x1, y1, x2, y2, body = lightgrey, screen = blue, seed = 1) {
+  let mid = round(y1 + (y2 - y1) * 0.56)
+  color body
+  rect x1, y1, x2, y2
+  color darkgrey
+  rect x1 + 1, mid, x2 - 1, y2 - 1
+  # CRT display screen
+  let sx1 = x1 + 3
+  let sx2 = x2 - 3
+  let sy1 = y1 + 3
+  let sy2 = max(sy1 + 3, mid - 3)
+  color screen
+  rect sx1, sy1, sx2, sy2
+  # Oscilloscope trace on screen
+  color lightcyan
+  let sy = round((sy1 + sy2) / 2)
+  let pts = []
+  for x in range(sx1 + 1, sx2, 2) {
+    let dy = round((noise(seed, x) - 0.5) * max(2, sy2 - sy1 - 2))
+    push(pts, [x, sy + dy])
+  }
+  if len(pts) >= 2 { stroke pts }
+  # Row of EGA status indicator LEDs
+  let leds = [red, lightgreen, yellow, lightcyan, lightred]
+  for x in range(x1 + 3, x2 - 2, 3) {
+    color leds[floor(noise(seed + 4, x) * len(leds))]
+    rect x, mid + 2, x + 1, mid + 3
+  }
+  color black
+  line x1, y1, x2, y1, x2, y2, x1, y2, x1, y1
+  line x1, mid, x2, mid
+  line sx1, sy1, sx2, sy1, sx2, sy2, sx1, sy2, sx1, sy1
+}
+
+# Riveted metallic bulkhead wall panel from (x1, y1) to (x2, y2) with vertical panel seams.
+fn bulkhead(x1, y1, x2, y2, c = lightgrey, seam = darkgrey, rivets = true) {
+  color c
+  rect x1, y1, x2, y2
+  color seam
+  let step = max(10, round((x2 - x1) / 4))
+  for x in range(x1 + step, x2, step) {
+    line x, y1 + 1, x, y2 - 1
+    if rivets {
+      color black
+      line x - 2, y1 + 3
+      line x + 2, y1 + 3
+      line x - 2, y2 - 3
+      line x + 2, y2 - 3
+      color seam
+    }
+  }
+  color black
+  line x1, y1, x2, y1, x2, y2, x1, y2, x1, y1
+}
+
+# Space Quest chamfered sliding blast door centred at cx from top to bottom, width w.
+fn airlock(cx, top, w, bottom, c = lightgrey, frame_c = darkgrey) {
+  let hw = round(w / 2)
+  let ch = max(3, round(hw * 0.35))
+  let outer = [[cx - hw + ch, top], [cx + hw - ch, top], [cx + hw, top + ch * 2], [cx + hw, bottom], [cx - hw, bottom], [cx - hw, top + ch * 2]]
+  shape(outer, frame_c)
+  let iw = max(2, hw - 3)
+  let ich = max(2, ch - 1)
+  let inner = [[cx - iw + ich, top + 3], [cx + iw - ich, top + 3], [cx + iw, top + 3 + ich * 2], [cx + iw, bottom], [cx - iw, bottom], [cx - iw, top + 3 + ich * 2]]
+  shape(inner, c)
+  # Centre door seam + status light
+  color black
+  line cx, top + 3, cx, bottom
+  color lightgreen
+  rect cx - 2, top + 1, cx + 1, top + 2
+  # Hazard stripe along lower kickplate
+  color yellow
+  rect cx - iw + 1, bottom - 4, cx + iw - 1, bottom - 1
+  color black
+  for x in range(cx - iw + 2, cx + iw - 1, 4) {
+    line x, bottom - 4, x + 1, bottom - 1
+  }
+}
+
+# Wooden interior table with top centred at (x, y), width w and height h (legs reach y + h).
+fn table(x, y, w = 24, h = 12, c = brown, shade = darkgrey) {
+  let hw = round(w / 2)
+  let top = [[x - hw + 2, y - 3], [x + hw - 2, y - 3], [x + hw, y + 1], [x - hw, y + 1]]
+  shape(top, c)
+  color shade
+  rect x - hw + 1, y + 2, x + hw - 1, y + 3
+  color c
+  rect x - hw + 1, y + 2, x - hw + 2, y + h
+  rect x + hw - 2, y + 2, x + hw - 1, y + h
+  color shade
+  rect x - hw + 4, y + 3, x - hw + 5, y + h - 3
+  rect x + hw - 5, y + 3, x + hw - 4, y + h - 3
+  color black
+  line x - hw, y + 1, x + hw, y + 1
+  line x - hw + 1, y + 2, x - hw + 1, y + h
+  line x + hw - 1, y + 2, x + hw - 1, y + h
+}
+
+# Wooden cargo crate resting with bottom-left at (x, y) (or centred at x, base at y), size w×h.
+fn crates(x, y, w = 14, h = 14, c = brown, trim = yellow) {
+  let hw = round(w / 2)
+  let x1 = x - hw
+  let x2 = x + hw
+  let y1 = y - h
+  color c
+  rect x1, y1, x2, y
+  color trim
+  line x1 + 2, y1 + 2, x2 - 2, y - 2
+  line x1 + 2, y - 2, x2 - 2, y1 + 2
+  color black
+  line x1, y1, x2, y1, x2, y, x1, y, x1, y1
+  line x1 + 2, y1 + 2, x2 - 2, y1 + 2, x2 - 2, y - 2, x1 + 2, y - 2, x1 + 2, y1 + 2
+}

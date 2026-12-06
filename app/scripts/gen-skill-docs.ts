@@ -83,6 +83,14 @@ const DEMOS: Record<string, string> = {
   cloud: 'cloud(80, 14, 60)',
   moon: 'moon(80, 15, 10)',
   stars: 'stars(60, 1, 30)',
+  starfield: 'starfield(10, 10, 150, 150, 60)',
+  planet: 'starfield(0, 0, 159, 167, 50)\nplanet(55, 84, 22, lightred, red, true)\nplanet(120, 60, 12, lightcyan, blue, false)',
+  viewport: 'bulkhead(0, 0, 159, 167)\nviewport(20, 24, 140, 120)',
+  console: 'bulkhead(0, 0, 159, 167)\nconsole(30, 50, 130, 140)',
+  bulkhead: 'bulkhead(10, 20, 150, 150)',
+  airlock: 'bulkhead(0, 0, 159, 167)\nairlock(80, 36, 48, 150)',
+  table: 'color lightgrey\nrect 0, 31, 159, 167\ntable(80, 110, 40, 26)',
+  crates: 'color lightgrey\nrect 0, 31, 159, 167\ncrates(66, 146, 22, 24)\ncrates(96, 146, 18, 18, darkgrey, lightgrey)',
 };
 
 interface Fn {
