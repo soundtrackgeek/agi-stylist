@@ -148,14 +148,17 @@
           <input id="import-file" type="file" accept=".agi,.pic,.bin,.agv" hidden />
           <button id="export-toggle" aria-expanded="false" aria-controls="export-menu" title="Export PNG, animated WebM replay, PicScript, or Sierra AGI binary">export ▾</button>
           <button id="edit">edit</button>
+          <button id="revert-edit" title="Revert local edits back to the original scene" hidden>revert</button>
           <button id="run" hidden>run ▸</button>
           <div id="tools-menu" class="popover" role="region" aria-label="View and creation tools" hidden>
             <div class="pop-row">
               <button id="priority-toggle" aria-pressed="false" title="Toggle AGI priority (depth) screen (d)" aria-keyshortcuts="d">priority</button>
-              <button id="picker-toggle" aria-pressed="false" title="Toggle 10px AGI coordinate grid & point picker (g)" aria-keyshortcuts="g">grid / pick</button>
+              <button id="picker-toggle" aria-pressed="false" title="Toggle 10px AGI coordinate grid, box drawer & point picker (g)" aria-keyshortcuts="g">grid / pick</button>
+              <button id="blame-toggle" aria-pressed="false" title="Click any pixel to jump to the PicScript line that painted it (b)" aria-keyshortcuts="b">blame</button>
               <button id="crt-toggle" aria-pressed="false" title="Toggle CRT scanlines & phosphor vignette (t)" aria-keyshortcuts="t">CRT</button>
               <button id="hotspots-toggle" aria-pressed="false" title="Highlight clickable scene hotspots (h)" aria-keyshortcuts="h">hotspots</button>
               <button id="anim-toggle" aria-pressed="true" title="Toggle live scene animations (torches, water, stars)">anim</button>
+              <button id="new-scene-btn" title="Open a fresh blank PicScript scratchpad scene">+ new scene</button>
             </div>
             <label class="pop-row pop-field">
               <span>palette</span>
@@ -195,15 +198,22 @@
             <button id="export-agi" role="menuitem">Sierra AGI (.agi)</button>
             <button id="export-view" role="menuitem">Ego VIEW (.agv)</button>
             <button id="export-sound" role="menuitem" disabled>AGI SOUND (.ags)</button>
+            <button id="export-html" role="menuitem">Playable HTML (.html)</button>
+            <button id="export-share" role="menuitem">Share link (#code=)</button>
           </div>
         </div>
         <div id="picker-bar" hidden>
-          <span id="picker-count">Click picture to pick points</span>
+          <span id="picker-count">Click or drag on picture</span>
           <span class="picker-btns">
             <button data-snippet="line" title="Copy/insert line snippet">line</button>
             <button data-snippet="polygon" title="Copy/insert polygon snippet (3+ pts)">poly</button>
             <button data-snippet="rect" title="Copy/insert bounding rect snippet (2+ pts)">rect</button>
             <button data-snippet="fill" title="Copy/insert fill snippet">fill</button>
+            <button data-snippet="hotspot" title="Copy/insert clickable hotspot box (2+ pts)">hotspot</button>
+            <button data-snippet="exit" title="Copy/insert room exit box (2+ pts)">exit</button>
+            <button data-snippet="item" title="Copy/insert collectible item at last point">item</button>
+            <button data-snippet="barrier" title="Copy/insert invisible AGI barrier line (priority 0, 2+ pts)">barrier</button>
+            <button data-snippet="water" title="Copy/insert AGI water zone rect (priority 3, 2+ pts)">water</button>
             <button id="picker-undo" title="Remove last point">undo</button>
             <button id="picker-clear" title="Clear picked points">clear</button>
           </span>

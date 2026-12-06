@@ -5,6 +5,7 @@ import { EGA_PALETTE, type RgbPalette } from '../engine/palette.ts';
 import { Playback } from '../engine/playback.ts';
 import { encodeAgiSound, type SceneMusic } from '../engine/sound.ts';
 import { encodeAgiView, type SpriteView } from '../engine/view.ts';
+import { buildStandaloneHtml, type StandaloneRoomInput } from './standalone.ts';
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -90,6 +91,13 @@ export function downloadAgiSound(music: SceneMusic, filename: string): number {
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' });
   triggerDownload(blob, filename);
   return bytes.length;
+}
+
+export function downloadStandaloneHtml(rooms: readonly StandaloneRoomInput[], startRoomId: string, filename: string): number {
+  const html = buildStandaloneHtml(rooms, startRoomId);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  triggerDownload(blob, filename);
+  return blob.size;
 }
 
 function pickWebmMime(): string | undefined {

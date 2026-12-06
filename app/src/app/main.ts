@@ -1,4 +1,5 @@
 import { decompileAgiPicture, isAgiPictureBinary } from '../engine/agi-binary.ts';
+import { blamePixel, buildBlameMap, type BlameMap } from '../engine/blame.ts';
 import {
   checkExit,
   createGameState,
@@ -17,7 +18,7 @@ import {
 } from '../engine/adventure.ts';
 import { findHotspot, type Hotspot, type SceneAnimation } from '../engine/animate.ts';
 import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoDir, type EgoState } from '../engine/ego.ts';
-import { estimateAgiBytes, execute } from '../engine/execute.ts';
+import { estimateAgiBytes, execute, executeScreens } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
 import { DISPLAY_PALETTES, PALETTE_IDS, rgbToIndex, type PaletteId } from '../engine/palette.ts';
@@ -25,10 +26,12 @@ import { TandySynth, type AudioHardwareMode, type SceneMusic } from '../engine/s
 import { BUILTIN_VIEW_IDS, decodeAgiView, resolveView, type SpriteView } from '../engine/view.ts';
 import { compileProgram, declaredVariants, formatDiagnostic, parse, PicError, type CompileResult } from '../lang/index.ts';
 import { SHOW_AGI_BYTES } from './config.ts';
-import { downloadAgiBinary, downloadAgiSound, downloadAgiView, downloadPicScript, downloadPng, recordReplayWebm } from './export.ts';
+import { downloadAgiBinary, downloadAgiSound, downloadAgiView, downloadPicScript, downloadPng, downloadStandaloneHtml, recordReplayWebm } from './export.ts';
 import { clientToPicCoord, drawPickerOverlay, formatHoverReadout, formatSnippet, type PicPoint, type SnippetKind } from './picker.ts';
 import { LISTED, SCENES, stdlibProgram, type SceneEntry } from './scenes.ts';
+import { decodeShareSource, deserializeDrafts, DRAFTS_STORAGE_KEY, encodeShareSource, NEW_SCENE_TEMPLATE, serializeDrafts } from './share.ts';
 import { Stage } from './sketch.ts';
+import type { StandaloneRoomInput } from './standalone.ts';
 import { openWelcome, welcomeSeen } from './welcome/welcome.ts';
 
 type Speed = 'paint' | 'fast' | 'instant';
@@ -58,6 +61,23 @@ function saveGame(game: GameState) {
   }
 }
 
+function loadDrafts(): Map<string, string> {
+  try {
+    return deserializeDrafts(localStorage.getItem(DRAFTS_STORAGE_KEY));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveDrafts(drafts: ReadonlyMap<string, string>) {
+  try {
+    if (drafts.size === 0) localStorage.removeItem(DRAFTS_STORAGE_KEY);
+    else localStorage.setItem(DRAFTS_STORAGE_KEY, serializeDrafts(drafts));
+  } catch {
+    // ignore storage quota/privacy-mode errors
+  }
+}
+
 const state = {
   index: 0,
   variant: undefined as string | undefined,
@@ -69,8 +89,14 @@ const state = {
   crt: false,
   palette: 'ega' as PaletteId,
   picker: false,
+  blame: false,
+  blamedLine: -1,
+  blameMap: null as BlameMap | null,
   hoverPoint: null as PicPoint | null,
   pickedPoints: [] as PicPoint[],
+  dragStart: null as PicPoint | null,
+  dragBox: null as { start: PicPoint; end: PicPoint } | null,
+  suppressClick: false,
   showHotspots: false,
   animateEnabled: true,
   hotspots: [] as Hotspot[],
@@ -101,7 +127,7 @@ const state = {
   result: undefined as CompileResult | undefined,
   ops: [] as Op[],
   finalHash: '',
-  overrides: new Map<string, string>(),
+  overrides: loadDrafts(),
 };
 
 // drawn at the screen's own 320×168 and scaled up by CSS to whatever size the stage is
@@ -239,6 +265,60 @@ function highlight(op: Op | undefined) {
   }
 }
 
+function highlightSourceLine(line: number, focusEditor = false) {
+  if (line < 1) return;
+  $('source').querySelector('.ln.current')?.classList.remove('current');
+  currentLine = line;
+  const el = $('source').querySelector<HTMLElement>(`.ln[data-n="${line}"]`);
+  if (el) {
+    el.classList.add('current');
+    const pre = $('source');
+    if (el.offsetTop < pre.scrollTop || el.offsetTop > pre.scrollTop + pre.clientHeight - 20) {
+      pre.scrollTop = Math.max(0, el.offsetTop - pre.clientHeight / 3);
+    }
+  }
+  if (focusEditor && state.editing) {
+    const ed = $<HTMLTextAreaElement>('editor');
+    const lines = ed.value.split('\n');
+    let pos = 0;
+    for (let i = 0; i < Math.min(line - 1, lines.length); i++) pos += lines[i].length + 1;
+    const end = pos + (lines[line - 1]?.length ?? 0);
+    ed.focus();
+    ed.setSelectionRange(pos, end);
+  }
+}
+
+function getBlameMap(): BlameMap {
+  return (state.blameMap ??= buildBlameMap(state.ops));
+}
+
+function inspectBlameAt(pt: PicPoint) {
+  const screen = state.showPriority ? 'priority' : 'visual';
+  const info = blamePixel(getBlameMap(), state.ops, pt.x, pt.y, screen);
+  if (!info) {
+    state.blamedLine = -1;
+    appendLog(`Blame (${pt.x},${pt.y}) [${screen}]: untouched background canvas`);
+    return;
+  }
+  state.blamedLine = info.line;
+  if (info.line > 0) highlightSourceLine(info.line, true);
+  const remapTag = info.remappedLine ? `, remapped at line ${info.remappedLine}` : '';
+  const where = info.line > 0 ? `line ${info.line}` : info.file || 'prelude';
+  appendLog(`Blame (${pt.x},${pt.y}) [${screen}] → ${where} (${info.op.kind}, op #${info.opIndex + 1}${remapTag})`);
+}
+
+function setBlame(on: boolean) {
+  if (on && state.walking) setWalking(false);
+  if (on && state.picker) setPicker(false);
+  state.blame = on;
+  $('blame-toggle').setAttribute('aria-pressed', String(on));
+  $('stage').classList.toggle('picking', on || state.picker);
+  if (!on && !state.walking && !state.picker) {
+    const r = state.result;
+    $('stats').textContent = r && SHOW_AGI_BYTES ? `~${estimateAgiBytes(r.ops)} AGI bytes` : '';
+  }
+}
+
 function renderSource(source: string) {
   $('source').innerHTML = source
     .split('\n')
@@ -332,6 +412,9 @@ function loadScene() {
   const source = state.overrides.get(scene.id) ?? scene.source;
   $<HTMLSelectElement>('scene-select').value = scene.id;
   $('source-path').textContent = scene.path + (edited ? ' (edited)' : '');
+  $('revert-edit').hidden = !edited;
+  state.blameMap = null;
+  state.blamedLine = -1;
   renderSource(source);
   if (state.editing) $<HTMLTextAreaElement>('editor').value = source;
 
@@ -453,7 +536,38 @@ function moveBy(delta: 1 | -1) {
   navigate(LISTED[(pos + delta + LISTED.length) % LISTED.length]);
 }
 
+let shareDecodeNonce = 0;
+
 function applyRoute() {
+  const shareMatch = /^#\/share\?(.+)$/.exec(location.hash);
+  if (shareMatch) {
+    const params = new URLSearchParams(shareMatch[1]);
+    const code = params.get('code');
+    if (code) {
+      const nonce = ++shareDecodeNonce;
+      void decodeShareSource(code).then(
+        (src) => {
+          if (nonce !== shareDecodeNonce) return;
+          const titleMatch = /^\s*scene\s+"([^"]+)"/m.exec(src);
+          const name = titleMatch ? `${titleMatch[1]} (shared)` : 'Shared Scene';
+          const idx = registerImportedScene('shared', name, src, 'shared/scene.pic');
+          state.index = idx;
+          state.variant = params.get('variant') ?? undefined;
+          const speed = params.get('speed');
+          state.speed = speed && speed in SPEEDS ? (speed as Speed) : 'paint';
+          state.pendingLog = `Loaded shared PicScript link (${src.length} chars)`;
+          renderSpeeds();
+          loadScene();
+        },
+        (err) => {
+          if (nonce !== shareDecodeNonce) return;
+          appendLog(`Could not decode share link: ${(err as Error).message}`, true);
+        },
+      );
+      return;
+    }
+  }
+  shareDecodeNonce++;
   const m = /^#\/scene\/([^?]+)(?:\?(.*))?$/.exec(location.hash);
   const params = new URLSearchParams(m?.[2] ?? '');
   const idx = m ? SCENES.findIndex((s) => s.id === decodeURIComponent(m[1])) : -1;
@@ -728,9 +842,32 @@ function runEditor() {
   const text = $<HTMLTextAreaElement>('editor').value;
   if (text === scene.source) state.overrides.delete(scene.id);
   else state.overrides.set(scene.id, text);
+  saveDrafts(state.overrides);
   variantCache.delete(scene.id);
   loadScene();
 }
+
+$('revert-edit').onclick = () => {
+  const scene = SCENES[state.index];
+  if (!state.overrides.has(scene.id)) return;
+  state.overrides.delete(scene.id);
+  saveDrafts(state.overrides);
+  variantCache.delete(scene.id);
+  state.pendingLog = `Reverted local edits on ${scene.id}`;
+  loadScene();
+};
+
+let scratchCounter = 0;
+$('new-scene-btn').onclick = () => {
+  openPopover(null);
+  const n = ++scratchCounter;
+  const slug = n === 1 ? 'scratchpad' : `scratchpad-${n}`;
+  const label = n === 1 ? 'Scratchpad' : `Scratchpad ${n}`;
+  const idx = registerImportedScene(slug, label, NEW_SCENE_TEMPLATE, `scratchpad/${slug}.pic`);
+  state.pendingLog = 'Created new PicScript scratchpad — edit and press Ctrl/Cmd-Enter to run!';
+  navigate(idx);
+  setEditing(true);
+};
 
 $('prev').onclick = () => moveBy(-1);
 $('next').onclick = () => moveBy(1);
@@ -892,6 +1029,7 @@ function refreshDynamicRoom() {
     state.sprites = new Map(r.sprites.map((s) => [s.id, s]));
     state.sceneEgoView = r.egoView;
     state.music = r.music;
+    state.blameMap = null;
     state.finalHash = execute(state.ops).hash();
     stage.replaceFinished(state.ops);
     stage.animations = state.animations;
@@ -961,16 +1099,16 @@ let pickerCanvas: HTMLCanvasElement | null = null;
 
 function renderPickerOverlay() {
   if (!state.picker || !pickerCanvas) return;
-  drawPickerOverlay(pickerCanvas, { hover: state.hoverPoint, points: state.pickedPoints });
+  drawPickerOverlay(pickerCanvas, { hover: state.hoverPoint, points: state.pickedPoints, dragBox: state.dragBox });
 }
 
 function renderPickerStatus() {
   const n = state.pickedPoints.length;
   const last = n ? state.pickedPoints[n - 1] : undefined;
-  $('picker-count').textContent = n ? `${n} pt${n === 1 ? '' : 's'} · last (${last!.x},${last!.y})` : 'Click picture to pick points';
+  $('picker-count').textContent = n ? `${n} pt${n === 1 ? '' : 's'} · last (${last!.x},${last!.y})` : 'Click or drag on picture';
   for (const btn of $('picker-bar').querySelectorAll<HTMLButtonElement>('button[data-snippet]')) {
     const kind = btn.dataset.snippet as SnippetKind;
-    const min = kind === 'polygon' ? 3 : kind === 'rect' ? 2 : 1;
+    const min = kind === 'polygon' ? 3 : kind === 'rect' || kind === 'hotspot' || kind === 'exit' || kind === 'barrier' || kind === 'water' ? 2 : 1;
     btn.disabled = n < min;
   }
   $<HTMLButtonElement>('picker-undo').disabled = n === 0;
@@ -979,8 +1117,9 @@ function renderPickerStatus() {
     const { x, y } = state.hoverPoint;
     const cIdx = stage.framebuffer.get(x, y);
     const pIdx = stage.priorityFramebuffer.get(x, y);
-    $('stats').textContent = formatHoverReadout(state.hoverPoint, cIdx, pIdx, last);
-  } else if (!state.walking) {
+    const anchor = state.dragBox ? state.dragBox.start : last;
+    $('stats').textContent = formatHoverReadout(state.hoverPoint, cIdx, pIdx, anchor);
+  } else if (!state.walking && !state.blame) {
     const r = state.result;
     $('stats').textContent = r && SHOW_AGI_BYTES ? `~${estimateAgiBytes(r.ops)} AGI bytes` : '';
   }
@@ -988,17 +1127,22 @@ function renderPickerStatus() {
 
 function clearPickedPoints() {
   state.pickedPoints = [];
+  state.dragStart = null;
+  state.dragBox = null;
   renderPickerOverlay();
   renderPickerStatus();
 }
 
 function setPicker(on: boolean, syncUrl = true) {
   if (on && state.walking) setWalking(false);
+  if (on && state.blame) setBlame(false);
   state.picker = on;
   state.hoverPoint = null;
+  state.dragStart = null;
+  state.dragBox = null;
   $('picker-toggle').setAttribute('aria-pressed', String(on));
   $('picker-bar').hidden = !on;
-  $('stage').classList.toggle('picking', on);
+  $('stage').classList.toggle('picking', on || state.blame);
   if (on) {
     if (!pickerCanvas) {
       pickerCanvas = document.createElement('canvas');
@@ -1124,6 +1268,7 @@ function stepWalkLoop() {
 
 function setWalking(on: boolean, spawn?: { x: number; y: number; dir?: EgoDir }) {
   if (on && state.picker) setPicker(false);
+  if (on && state.blame) setBlame(false);
   state.walking = on;
   heldKeys.clear();
   state.walkTarget = null;
@@ -1204,15 +1349,47 @@ $('anim-toggle').onclick = () => {
   stage.animateEnabled = state.animateEnabled;
   $('anim-toggle').setAttribute('aria-pressed', String(state.animateEnabled));
 };
+$('stage').addEventListener('pointerdown', (e) => {
+  if (!state.picker || e.button !== 0) return;
+  const canvas = stage.canvas;
+  if (!canvas) return;
+  const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
+  if (!pt) return;
+  state.dragStart = pt;
+  state.dragBox = null;
+});
+window.addEventListener('pointerup', () => {
+  if (!state.picker || !state.dragStart) return;
+  if (state.dragBox) {
+    state.pickedPoints = [state.dragBox.start, state.dragBox.end];
+    state.suppressClick = true;
+  }
+  state.dragStart = null;
+  state.dragBox = null;
+  renderPickerOverlay();
+  renderPickerStatus();
+});
 $('stage').addEventListener('pointermove', (e) => {
   const canvas = stage.canvas;
   if (!canvas) return;
   const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
   if (state.picker) {
+    if (state.dragStart && pt) {
+      if (Math.abs(pt.x - state.dragStart.x) >= 2 || Math.abs(pt.y - state.dragStart.y) >= 2) {
+        state.dragBox = { start: state.dragStart, end: pt };
+      }
+    }
     if (pt?.x === state.hoverPoint?.x && pt?.y === state.hoverPoint?.y) return;
     state.hoverPoint = pt;
     renderPickerOverlay();
     renderPickerStatus();
+    return;
+  }
+  if (state.blame && pt) {
+    const screen = state.showPriority ? 'priority' : 'visual';
+    const info = blamePixel(getBlameMap(), state.ops, pt.x, pt.y, screen);
+    const where = info ? (info.line > 0 ? `line ${info.line} (${info.op.kind})` : `${info.op.kind}`) : 'untouched';
+    $('stats').textContent = `Blame (${pt.x},${pt.y}) · ${where}`;
     return;
   }
   if (!state.awaitingRasterize && (state.hotspots.length || state.npcs.length)) {
@@ -1266,6 +1443,10 @@ $('stage').addEventListener('contextmenu', (e) => {
   }
 });
 $('stage').addEventListener('click', (e) => {
+  if (state.suppressClick) {
+    state.suppressClick = false;
+    return;
+  }
   if (!$('agi-dialog').hidden) {
     hideAgiDialog();
     return;
@@ -1274,6 +1455,10 @@ $('stage').addEventListener('click', (e) => {
   if (!canvas) return;
   const pt = clientToPicCoord(e.clientX, e.clientY, canvas.getBoundingClientRect());
   if (!pt) return;
+  if (state.blame || e.altKey) {
+    inspectBlameAt(pt);
+    return;
+  }
   if (state.picker) {
     state.pickedPoints.push(pt);
     renderPickerOverlay();
@@ -1296,6 +1481,10 @@ $('stage').addEventListener('click', (e) => {
   }
 });
 $('picker-toggle').onclick = () => setPicker(!state.picker);
+$('blame-toggle').onclick = () => {
+  openPopover(null);
+  setBlame(!state.blame);
+};
 for (const btn of $('picker-bar').querySelectorAll<HTMLButtonElement>('button[data-snippet]')) {
   btn.onclick = () => emitSnippet(btn.dataset.snippet as SnippetKind);
 }
@@ -1403,6 +1592,64 @@ $('export-sound').onclick = () => {
   const filename = `${sceneExportStem()}.ags`;
   const bytes = downloadAgiSound(state.music, filename);
   appendLog(`Exported Sierra AGI SOUND ${filename} (${bytes} bytes, ${state.music.voices.length} voices, ${state.music.tempo} BPM)`);
+};
+$('export-html').onclick = () => {
+  openPopover(null);
+  const startScene = SCENES[state.index];
+  const rooms: StandaloneRoomInput[] = [];
+  const visited = new Set<string>();
+  const queue: SceneEntry[] = [startScene];
+  while (queue.length > 0 && rooms.length < 24) {
+    const entry = queue.shift()!;
+    if (visited.has(entry.id)) continue;
+    visited.add(entry.id);
+    try {
+      const compiled = compileScene(entry, entry.id === startScene.id ? state.variant : undefined, false);
+      const { visual, priority } = executeScreens(compiled.ops);
+      rooms.push({
+        id: entry.id,
+        title: compiled.title ?? entry.name,
+        visual,
+        priority,
+        hotspots: compiled.hotspots,
+        exits: compiled.exits,
+        items: compiled.items,
+        actions: compiled.actions,
+        npcs: compiled.npcs,
+        egoView: compiled.egoView ?? activeEgoView(),
+        customViews: new Map(compiled.sprites.map((s) => [s.id, s])),
+      });
+      for (const ex of compiled.exits) {
+        if (visited.has(ex.target)) continue;
+        const target = SCENES.find((s) => s.id === ex.target);
+        if (target) queue.push(target);
+      }
+    } catch {
+      // skip uncompilable target rooms
+    }
+  }
+  if (!rooms.length) return;
+  const filename = `${sceneExportStem()}-playable.html`;
+  const size = downloadStandaloneHtml(rooms, startScene.id, filename);
+  appendLog(`Exported standalone ${filename} (${Math.round(size / 1024)} KB, ${rooms.length} room${rooms.length === 1 ? '' : 's'})`);
+};
+$('export-share').onclick = async () => {
+  openPopover(null);
+  const scene = SCENES[state.index];
+  const source = state.overrides.get(scene.id) ?? scene.source;
+  try {
+    const token = await encodeShareSource(source);
+    const params = new URLSearchParams({ code: token });
+    if (state.variant) params.set('variant', state.variant);
+    if (state.speed !== 'paint') params.set('speed', state.speed);
+    const hash = `#/share?${params.toString()}`;
+    const url = `${location.origin}${location.pathname}${hash}`;
+    history.replaceState(null, '', hash);
+    await navigator.clipboard?.writeText(url).catch(() => {});
+    appendLog(`Copied shareable link (${url.length} chars) — anyone opening it loads this exact PicScript!`);
+  } catch (err) {
+    appendLog(`Share link failed: ${(err as Error).message}`, true);
+  }
 };
 
 function registerImportedScene(slug: string, name: string, source: string, pathLabel: string): number {
@@ -1600,6 +1847,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     toEnd();
   }
+  else if (e.key === 'b') $('blame-toggle').click();
   else if (e.key === 'c') $('compare-toggle').click();
   else if (e.key === 'd') $('priority-toggle').click();
   else if (e.key === 'e') $('ego-toggle').click();
@@ -1637,6 +1885,8 @@ declare global {
         hasMusic: boolean;
         soundEnabled: boolean;
         audioMode: AudioHardwareMode;
+        blameMode: boolean;
+        blamedLine: number;
       };
     };
   }
@@ -1664,6 +1914,8 @@ window.__kq = {
     hasMusic: !!state.music,
     soundEnabled: synth.enabled,
     audioMode: synth.mode,
+    blameMode: state.blame,
+    blamedLine: state.blamedLine,
   }),
 };
 

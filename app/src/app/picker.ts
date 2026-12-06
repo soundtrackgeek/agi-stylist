@@ -6,7 +6,7 @@ export interface PicPoint {
   y: number;
 }
 
-export type SnippetKind = 'line' | 'polygon' | 'rect' | 'fill' | 'plot';
+export type SnippetKind = 'line' | 'polygon' | 'rect' | 'fill' | 'plot' | 'hotspot' | 'exit' | 'item' | 'barrier' | 'water';
 
 /** Map client pointer coordinates over a stage bounding rect into AGI picture pixels (0-159, 0-167). */
 export function clientToPicCoord(
@@ -31,22 +31,53 @@ export function measureSpan(a: PicPoint, b: PicPoint): { dx: number; dy: number;
   return { dx, dy, w: Math.abs(dx) + 1, h: Math.abs(dy) + 1 };
 }
 
+function boundsOf(points: readonly PicPoint[]): { x1: number; y1: number; x2: number; y2: number } {
+  let x1 = Infinity;
+  let y1 = Infinity;
+  let x2 = -Infinity;
+  let y2 = -Infinity;
+  for (const p of points) {
+    if (p.x < x1) x1 = p.x;
+    if (p.y < y1) y1 = p.y;
+    if (p.x > x2) x2 = p.x;
+    if (p.y > y2) y2 = p.y;
+  }
+  return { x1, y1, x2, y2 };
+}
+
 /** Build a ready-to-paste PicScript command from picked AGI points. */
 export function formatSnippet(kind: SnippetKind, points: readonly PicPoint[]): string {
   if (!points.length) return '';
   if (kind === 'rect') {
     if (points.length < 2) return '';
-    let x1 = Infinity;
-    let y1 = Infinity;
-    let x2 = -Infinity;
-    let y2 = -Infinity;
-    for (const p of points) {
-      if (p.x < x1) x1 = p.x;
-      if (p.y < y1) y1 = p.y;
-      if (p.x > x2) x2 = p.x;
-      if (p.y > y2) y2 = p.y;
-    }
+    const { x1, y1, x2, y2 } = boundsOf(points);
     return `rect ${x1}, ${y1}, ${x2}, ${y2}`;
+  }
+  if (kind === 'hotspot') {
+    if (points.length < 2) return '';
+    const { x1, y1, x2, y2 } = boundsOf(points);
+    return `hotspot ${x1}, ${y1}, ${x2}, ${y2}, "Object", "You inspect it closely."`;
+  }
+  if (kind === 'exit') {
+    if (points.length < 2) return '';
+    const { x1, y1, x2, y2 } = boundsOf(points);
+    const sx = Math.round((x1 + x2) / 2);
+    const sy = Math.min(PIC_HEIGHT - 4, y2 + 4);
+    return `exit ${x1}, ${y1}, ${x2}, ${y2}, "custom/target-room", ${sx}, ${sy}, "up"`;
+  }
+  if (kind === 'item') {
+    const p = points[points.length - 1];
+    return `item "new-item", ${p.x}, ${p.y}, "Shiny Item", "Something glints on the ground.", "You pick it up!", c: yellow, points: 5`;
+  }
+  if (kind === 'barrier') {
+    if (points.length < 2) return '';
+    const pairs = points.map((p) => `${p.x},${p.y}`).join('  ');
+    return `nocolor\npriority 0\nline ${pairs}\nnopriority`;
+  }
+  if (kind === 'water') {
+    if (points.length < 2) return '';
+    const { x1, y1, x2, y2 } = boundsOf(points);
+    return `nocolor\npriority 3\nrect ${x1}, ${y1}, ${x2}, ${y2}\nnopriority`;
   }
   if (kind === 'polygon') {
     if (points.length < 3) return '';
@@ -72,6 +103,8 @@ export function formatHoverReadout(pt: PicPoint, colorIdx: number, priIdx: numbe
 export interface OverlayState {
   hover: PicPoint | null;
   points: readonly PicPoint[];
+  /** Active click-and-drag box selection preview (if dragging). */
+  dragBox?: { start: PicPoint; end: PicPoint } | null;
 }
 
 /**
@@ -151,6 +184,23 @@ export function drawPickerOverlay(canvas: HTMLCanvasElement, state: OverlayState
     ctx.moveTo((last.x + 0.5) * sx, (last.y + 0.5) * sy);
     ctx.lineTo((state.hover.x + 0.5) * sx, (state.hover.y + 0.5) * sy);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // Live drag-to-box region preview
+  if (state.dragBox) {
+    const b = boundsOf([state.dragBox.start, state.dragBox.end]);
+    const bx = b.x1 * sx;
+    const by = b.y1 * sy;
+    const bw = (b.x2 - b.x1 + 1) * sx;
+    const bh = (b.y2 - b.y1 + 1) * sy;
+    ctx.save();
+    ctx.fillStyle = 'rgba(85, 255, 255, 0.16)';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = '#55ffff';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 3]);
+    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
     ctx.restore();
   }
 

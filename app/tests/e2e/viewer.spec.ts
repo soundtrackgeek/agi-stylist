@@ -643,4 +643,55 @@ test.describe('adventure dynamic visuals', () => {
     expect((await current(page)).soundEnabled).toBe(false);
     await expect(page.locator('#sound-toggle')).toHaveText('♪ off');
   });
+
+  test('Blame Pixel, drag-to-box region picker, scratchpad, and shareable #/share?code= URLs work end-to-end', async ({ page }) => {
+    await page.goto('/#/scene/custom/torchlit-keep?speed=instant');
+    await ready(page, 'custom/torchlit-keep');
+
+    // 1. Blame Pixel: enable via Tools menu, click on the red carpet in the center, jumps to source line
+    await page.click('#tools-toggle');
+    await page.click('#blame-toggle');
+    expect((await current(page)).blameMode).toBe(true);
+    const box = (await page.locator('#stage canvas').boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.8);
+    const blamed = (await current(page)).blamedLine;
+    expect(blamed).toBeGreaterThan(0);
+    await expect(page.locator(`#source .ln[data-n="${blamed}"]`)).toHaveClass(/current/);
+    await expect(page.locator('#messages')).toContainText(`line ${blamed}`);
+
+    // 2. Drag-to-box region drawing in picker mode generates adventure hotspot snippet
+    await page.click('#tools-toggle');
+    await page.click('#picker-toggle');
+    await expect(page.locator('#picker-bar')).toBeVisible();
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.55);
+    await page.mouse.up();
+    await expect(page.locator('#picker-bar button[data-snippet="hotspot"]')).toBeEnabled();
+    await page.click('#picker-bar button[data-snippet="hotspot"]');
+    await expect(page.locator('#messages')).toContainText('hotspot ');
+
+    // 3. New scratchpad + edit + shareable #/share?code= link round-trip
+    await page.click('#tools-toggle');
+    await page.click('#new-scene-btn');
+    await ready(page, 'imported/scratchpad');
+    const customSrc = 'scene "Shared Neon Box"\ncolor magenta\nrect 0, 0, 159, 167\ncolor yellow\nrect 40, 40, 120, 120\n';
+    await page.locator('#editor').fill(customSrc);
+    await page.click('#run');
+    await expect.poll(async () => (await current(page)).done).toBe(true);
+    const expectedHash = (await current(page)).hash;
+
+    await page.click('#export-toggle');
+    await page.click('#export-share');
+    await expect(page).toHaveURL(/#\/share\?code=/);
+    const shareUrl = page.url();
+
+    // Opening the share URL fresh decodes and renders the exact same scene
+    await page.goto('/#/scene/custom/golden-apple-meadow?speed=instant');
+    await ready(page, 'custom/golden-apple-meadow');
+    await page.goto(shareUrl);
+    await ready(page, 'imported/shared');
+    expect((await current(page)).hash).toBe(expectedHash);
+    await expect(page.locator('#source')).toContainText('Shared Neon Box');
+  });
 });
