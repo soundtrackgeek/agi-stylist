@@ -3,6 +3,7 @@
 ## Git Workflow (Required)
 
 - **Commit and push every completed change.** Do not leave finished work unstaged or unpushed in the working tree.
+- **Always provide a live test link.** After implementing or changing user-facing features, ensure the dev server (`pnpm dev` on `http://localhost:5250`) is running and include direct clickable deep links (`http://localhost:5250/#/scene/...`) so the user can test the changes immediately.
 - Before committing:
   1. Run `pnpm typecheck` and `pnpm build` to verify TypeScript types and the Vite bundle.
   2. Run relevant unit tests (`pnpm test` or targeted `pnpm vitest run --config app/vite.config.ts <file>`).
