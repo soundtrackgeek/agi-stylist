@@ -5,8 +5,9 @@
 //
 // Run: pnpm mcp   (or: node --import tsx app/scripts/mcp-server.ts)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { decodeAgiPicture, encodeAgiPicture, type RemapStrategy } from '../src/engine/agi-binary.ts';
 import { executeScreens, Painter } from '../src/engine/execute.ts';
@@ -14,6 +15,8 @@ import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../src/engine/framebuffer.ts
 import { DISPLAY_PALETTES, PALETTE_IDS, type PaletteId } from '../src/engine/palette.ts';
 import { compileProgram, declaredVariants, DEFAULT_VARIANT, formatDiagnostic, parse, PicError } from '../src/lang/index.ts';
 import { STDLIB_PATH, stdlib } from './lib/stdlib.ts';
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 interface RpcRequest {
   jsonrpc: '2.0';
@@ -94,8 +97,9 @@ function resolveSource(args: Record<string, unknown>): { source: string; file: s
   const file = typeof args.file === 'string' ? args.file : undefined;
   if (src !== undefined) return { source: src, file: file ?? '<mcp>' };
   if (file) {
-    if (!existsSync(file)) throw new Error(`No such scene file: ${file}`);
-    return { source: readFileSync(file, 'utf8'), file };
+    const candidate = existsSync(file) ? file : !isAbsolute(file) ? resolve(REPO_ROOT, file) : file;
+    if (!existsSync(candidate)) throw new Error(`No such scene file: ${file}`);
+    return { source: readFileSync(candidate, 'utf8'), file };
   }
   throw new Error('Provide either "source" or "file"');
 }
@@ -299,9 +303,10 @@ function handleToolCall(name: string, args: Record<string, unknown>) {
       const source = typeof args.source === 'string' ? args.source : '';
       const overwrite = Boolean(args.overwrite);
       if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error('slug must be kebab-case (lowercase letters, digits, hyphens)');
-      const outPath = join('scenes', 'custom', `${slug}.pic`);
-      if (existsSync(outPath) && !overwrite) throw new Error(`${outPath} already exists (pass overwrite: true to replace)`);
-      const lint = lintSource(source, outPath);
+      const relPath = join('scenes', 'custom', `${slug}.pic`);
+      const outPath = join(REPO_ROOT, relPath);
+      if (existsSync(outPath) && !overwrite) throw new Error(`${relPath} already exists (pass overwrite: true to replace)`);
+      const lint = lintSource(source, relPath);
       if (!lint.ok) throw new Error(`Scene failed compilation:\n${lint.errors.join('\n')}`);
       mkdirSync(dirname(outPath), { recursive: true });
       writeFileSync(outPath, source.endsWith('\n') ? source : `${source}\n`, 'utf8');
