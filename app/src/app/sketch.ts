@@ -24,6 +24,7 @@ export class Stage {
   private img!: p5.Image;
   private play = new Playback([]);
   private dirty = true;
+  private _showPriority = false;
   opsPerFrame = Infinity;
   paused = false;
   /**
@@ -56,6 +57,20 @@ export class Stage {
 
   get framebuffer(): Framebuffer {
     return this.play.fb;
+  }
+
+  get priorityFramebuffer(): Framebuffer {
+    return this.play.priorityFb;
+  }
+
+  get showPriority(): boolean {
+    return this._showPriority;
+  }
+
+  set showPriority(v: boolean) {
+    if (this._showPriority === v) return;
+    this._showPriority = v;
+    this.dirty = true;
   }
 
   get position(): number {
@@ -124,9 +139,10 @@ export class Stage {
     }
     if (!this.dirty) return;
     this.dirty = false;
-    this.play.fb.toRGBA(this.img.pixels);
+    const activeFb = this._showPriority ? this.play.priorityFb : this.play.fb;
+    activeFb.toRGBA(this.img.pixels);
     const touched = this.play.touched;
-    if (this.overlay && !this.done) for (let i = 0; i < touched.length; i++) if (!touched[i]) this.img.pixels[i * 4 + 3] = 0;
+    if (!this._showPriority && this.overlay && !this.done) for (let i = 0; i < touched.length; i++) if (!touched[i]) this.img.pixels[i * 4 + 3] = 0;
     this.img.updatePixels();
     this.p.clear();
     this.p.image(this.img, 0, 0, this.p.width, this.p.height);

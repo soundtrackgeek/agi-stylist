@@ -38,7 +38,7 @@ const walk = (dir: string): string[] =>
     });
 const files = argv.filter((a) => !a.startsWith('-'));
 const targets = files.length ? files : walk('scenes');
-const generated = (f: string) => /(^|\/)scenes\/kq1\//.test(f);
+const generated = (f: string) => /(^|[\\/])scenes[\\/]kq1[\\/]/.test(f);
 
 let errors = 0;
 let warnings = 0;
@@ -89,16 +89,18 @@ for (const file of targets) {
           painter.apply(op);
           continue;
         }
-        before.set(painter.fb.pixels);
+        const priorityOnly = !painter.enabled && painter.priorityEnabled;
+        const targetBuf = priorityOnly ? painter.priorityFb.pixels : painter.fb.pixels;
+        before.set(targetBuf);
         painter.apply(op);
         let painted = 0;
-        for (let i = 0; i < total; i++) if (before[i] !== painter.fb.pixels[i]) painted++;
+        for (let i = 0; i < total; i++) if (before[i] !== targetBuf[i]) painted++;
         const where = op.src ? `${op.src.file}:${op.src.line}` : file;
         if (op.src && /#\s*lint:\s*ok/.test(sourceLines[op.src.line - 1] ?? '')) continue;
         if (painted === 0) {
-          say('warning', `[${variant}] ${where}: fill painted nothing - its seed is not on white canvas (fill only spreads into unpainted white; was the area already painted?)`);
+          say('warning', `[${variant}] ${where}: fill painted nothing - its seed is not on ${priorityOnly ? 'unpainted priority (4 / red)' : 'white canvas (fill only spreads into unpainted white; was the area already painted?)'}`);
         } else if (painted > total * LEAK_FRACTION) {
-          say('warning', `[${variant}] ${where}: fill flooded ${((100 * painted) / total).toFixed(0)}% of the picture - check the outline for a gap (end the line with '# lint: ok' if intended)`);
+          say('warning', `[${variant}] ${where}: fill flooded ${((100 * painted) / total).toFixed(0)}% of the ${priorityOnly ? 'priority screen' : 'picture'} - check the outline for a gap (end the line with '# lint: ok' if intended)`);
         }
       }
       let unpainted = 0;

@@ -1,6 +1,7 @@
 import { Painter } from './execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from './framebuffer.ts';
 import type { Op } from './ops.ts';
+import { PRIORITY_EMPTY } from './palette.ts';
 
 const SIZE = PIC_WIDTH * PIC_HEIGHT;
 
@@ -9,10 +10,14 @@ export const MAX_WRITES = 8_000_000;
 
 /** What each op of a list wrote, found by painting the list once in script order. */
 export interface Recording {
-  /** Op k's writes are entries start[k] … start[k + 1] - 1 of `pixel` and `color`. */
+  /** Op k's visual writes are entries start[k] … start[k + 1] - 1 of `pixel` and `color`. */
   start: Int32Array;
   pixel: Int32Array;
   color: Uint8Array;
+  /** Op k's priority writes are entries pStart[k] … pStart[k + 1] - 1 of `pPixel` and `pColor`. */
+  pStart: Int32Array;
+  pPixel: Int32Array;
+  pColor: Uint8Array;
 }
 
 /**
@@ -25,14 +30,17 @@ export function record(ops: readonly Op[], limit = MAX_WRITES): Recording | null
   let pixel = new Int32Array(1 << 14);
   let color = new Uint8Array(1 << 14);
   let n = 0;
+  let pPixel = new Int32Array(0);
+  let pColor = new Uint8Array(0);
+  let pn = 0;
   let over = false;
   const push = (i: number, c: number) => {
+    if (n + pn >= limit) {
+      over = true;
+      return;
+    }
     if (n === pixel.length) {
-      if (n >= limit) {
-        over = true;
-        return;
-      }
-      const size = Math.min(n * 2, limit);
+      const size = Math.min(Math.max(1 << 14, n * 2), limit);
       const p = new Int32Array(size);
       p.set(pixel);
       pixel = p;
@@ -43,10 +51,30 @@ export function record(ops: readonly Op[], limit = MAX_WRITES): Recording | null
     pixel[n] = i;
     color[n++] = c;
   };
+  const pushPriority = (i: number, c: number) => {
+    if (n + pn >= limit) {
+      over = true;
+      return;
+    }
+    if (pn === pPixel.length) {
+      const size = Math.min(Math.max(1 << 12, pn * 2), limit);
+      const p = new Int32Array(size);
+      p.set(pPixel);
+      pPixel = p;
+      const c2 = new Uint8Array(size);
+      c2.set(pColor);
+      pColor = c2;
+    }
+    pPixel[pn] = i;
+    pColor[pn++] = c;
+  };
   painter.onWrite = (i) => push(i, painter.color);
+  painter.onPriorityWrite = (i) => pushPriority(i, painter.priorityColor);
   const start = new Int32Array(ops.length + 1);
+  const pStart = new Int32Array(ops.length + 1);
   for (let k = 0; k < ops.length && !over; k++) {
     start[k] = n;
+    pStart[k] = pn;
     const op = ops[k];
     if (op.kind !== 'remap') {
       painter.apply(op);
@@ -59,7 +87,15 @@ export function record(ops: readonly Op[], limit = MAX_WRITES): Recording | null
   }
   if (over) return null;
   start[ops.length] = n;
-  return { start, pixel: pixel.slice(0, n), color: color.slice(0, n) };
+  pStart[ops.length] = pn;
+  return {
+    start,
+    pixel: pixel.slice(0, n),
+    color: color.slice(0, n),
+    pStart,
+    pPixel: pPixel.slice(0, pn),
+    pColor: pColor.slice(0, pn),
+  };
 }
 
 /**
@@ -72,7 +108,7 @@ export function playOrder(ops: readonly Op[]): Int32Array {
   return order;
 }
 
-const STATE_ONLY = new Set<Op['kind']>(['color', 'nocolor', 'pen']);
+const STATE_ONLY = new Set<Op['kind']>(['color', 'nocolor', 'priority', 'nopriority', 'pen']);
 
 /**
  * Where each instruction starts, as positions in the play order (ascending, from 0, with the op
@@ -120,8 +156,10 @@ export class Playback {
   readonly order: Int32Array;
   /** See instructionMarks. */
   readonly marks: Int32Array;
-  /** What has been played so far. */
+  /** What has been played so far (visual screen). */
   readonly fb = new Framebuffer();
+  /** What has been played so far (priority screen, starts all 4 / red). */
+  readonly priorityFb = Framebuffer.priority();
   /** 1 for every pixel a played line, plot or fill has written. */
   readonly touched = new Uint8Array(SIZE);
   /** The list has delays, but too many pixel writes to record them, so it plays in script order. */
@@ -129,7 +167,8 @@ export class Playback {
   /** With delays: what each op wrote, and per pixel the script index of the op it shows (-1: none). */
   private readonly rec: Recording | null;
   private readonly owner: Int32Array | null;
-  /** Without: the painter, painting into `fb`. */
+  private readonly pOwner: Int32Array | null;
+  /** Without: the painter, painting into `fb` and `priorityFb`. */
   private painter!: Painter;
   private pos = 0;
 
@@ -140,6 +179,7 @@ export class Playback {
     this.rec = delayed || opts.recorded ? record(ops) : null;
     this.delaysIgnored = delayed && !this.rec;
     this.owner = this.rec ? new Int32Array(SIZE) : null;
+    this.pOwner = this.rec && this.rec.pPixel.length > 0 ? new Int32Array(SIZE) : null;
     this.order = this.rec ? playOrder(ops) : Int32Array.from(ops.keys());
     this.marks = instructionMarks(ops, this.order);
     this.reset();
@@ -162,12 +202,14 @@ export class Playback {
     return this.pos > 0 ? this.ops[this.order[this.pos - 1]] : undefined;
   }
 
-  /** Back to before the first op: a blank (all white, untouched) picture. */
+  /** Back to before the first op: a blank (all white, untouched) picture and blank (red) priority screen. */
   reset(): void {
     this.fb.clear();
+    this.priorityFb.clear(PRIORITY_EMPTY);
     this.touched.fill(0);
     this.owner?.fill(-1);
-    this.painter = new Painter(this.fb);
+    this.pOwner?.fill(-1);
+    this.painter = new Painter(this.fb, this.priorityFb);
     this.painter.touched = this.touched;
     this.pos = 0;
   }
@@ -180,7 +222,7 @@ export class Playback {
       this.painter.apply(this.ops[k]);
       return;
     }
-    const { start, pixel, color } = this.rec;
+    const { start, pixel, color, pStart, pPixel, pColor } = this.rec;
     const paints = this.ops[k].kind !== 'remap';
     const px = this.fb.pixels;
     const owner = this.owner;
@@ -190,6 +232,17 @@ export class Playback {
       if (k >= owner[p]) {
         owner[p] = k;
         px[p] = color[w];
+      }
+    }
+    if (this.pOwner) {
+      const ppx = this.priorityFb.pixels;
+      const po = this.pOwner;
+      for (let w = pStart[k]; w < pStart[k + 1]; w++) {
+        const p = pPixel[w];
+        if (k >= po[p]) {
+          po[p] = k;
+          ppx[p] = pColor[w];
+        }
       }
     }
   }

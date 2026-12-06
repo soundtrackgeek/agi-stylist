@@ -15,12 +15,15 @@ export interface SourceRef {
 
 /**
  * Paint operations. These mirror AGI PICTURE opcodes (F0 colour, F1 colour off,
- * F6/F7/F4/F5 lines → `line`, F8 fill, F9 pen, FA plot), plus `remap`, a PicScript
- * extension that recolours the picture painted so far (used for day/night variants).
+ * F2 priority, F3 priority off, F6/F7/F4/F5 lines → `line`, F8 fill, F9 pen, FA plot),
+ * plus `remap`, a PicScript extension that recolours the picture painted so far
+ * (used for day/night variants).
  */
 export type Op = (
   | { kind: 'color'; color: number }
   | { kind: 'nocolor' }
+  | { kind: 'priority'; color: number }
+  | { kind: 'nopriority' }
   /**
    * Polyline through absolute flat [x0,y0,x1,y1,…]; a single point plots one pixel.
    * `style` records which AGI opcode the line came from (F6 absolute, F7 relative,

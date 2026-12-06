@@ -1,32 +1,49 @@
 import { DEFAULT_PEN, plotPen, type Pen } from './brush.ts';
-import { agiFill } from './fill.ts';
+import { agiFillDual } from './fill.ts';
 import { Framebuffer } from './framebuffer.ts';
 import { agiLine } from './line.ts';
 import type { LineStyle, Op } from './ops.ts';
+import { PRIORITY_EMPTY } from './palette.ts';
 
-/** Applies ops one at a time to a framebuffer, holding AGI drawing state between them. */
+/** Applies ops one at a time to visual and priority framebuffers, holding AGI drawing state between them. */
 export class Painter {
   readonly fb: Framebuffer;
+  readonly priorityFb: Framebuffer;
   color = 15;
   enabled = false;
+  priorityColor = PRIORITY_EMPTY;
+  priorityEnabled = false;
   pen: Pen = { ...DEFAULT_PEN };
-  /** When set, every pixel any op writes (even white on white) is marked with 1 - used by lint. */
+  /** When set, every visual pixel any op writes (even white on white) is marked with 1 - used by lint. */
   touched?: Uint8Array;
+  /** When set, every priority pixel any op writes is marked with 1. */
+  priorityTouched?: Uint8Array;
   /**
-   * When set, hears the index of every pixel a line or plot writes (even over the same colour) and
-   * every pixel a fill fills, in the current colour; not remaps. Used to record ops for playback.
+   * When set, hears the index of every visual pixel a line or plot writes (even over the same colour) and
+   * every visual pixel a fill fills, in the current colour; not remaps. Used to record ops for playback.
    */
   onWrite?: (index: number) => void;
+  /** Same as `onWrite`, for writes to the priority framebuffer. */
+  onPriorityWrite?: (index: number) => void;
 
-  constructor(fb = new Framebuffer()) {
+  constructor(fb = new Framebuffer(), priorityFb = Framebuffer.priority()) {
     this.fb = fb;
+    this.priorityFb = priorityFb;
   }
 
   private readonly plot = (x: number, y: number) => {
-    this.fb.set(x, y, this.color);
     if (!this.fb.inBounds(x, y)) return;
-    if (this.touched) this.touched[y * this.fb.width + x] = 1;
-    this.onWrite?.(y * this.fb.width + x);
+    const idx = y * this.fb.width + x;
+    if (this.enabled) {
+      this.fb.pixels[idx] = this.color;
+      if (this.touched) this.touched[idx] = 1;
+      this.onWrite?.(idx);
+    }
+    if (this.priorityEnabled) {
+      this.priorityFb.pixels[idx] = this.priorityColor;
+      if (this.priorityTouched) this.priorityTouched[idx] = 1;
+      this.onPriorityWrite?.(idx);
+    }
   };
 
   apply(op: Op): void {
@@ -38,15 +55,22 @@ export class Painter {
       case 'nocolor':
         this.enabled = false;
         return;
+      case 'priority':
+        this.priorityColor = op.color & 15;
+        this.priorityEnabled = true;
+        return;
+      case 'nopriority':
+        this.priorityEnabled = false;
+        return;
       case 'pen':
         this.pen = { size: op.size & 7, shape: op.shape, splatter: op.splatter };
         return;
       case 'remap':
-        // a remap recolours existing pixels; it does not count as painting them (lint relies on this)
+        // a remap recolours existing visual pixels; it does not affect priority or count as painting (lint relies on this)
         for (let i = 0; i < this.fb.pixels.length; i++) this.fb.pixels[i] = op.map[this.fb.pixels[i]];
         return;
     }
-    if (!this.enabled) return;
+    if (!this.enabled && !this.priorityEnabled) return;
     const pts = op.points;
     switch (op.kind) {
       case 'line':
@@ -58,15 +82,33 @@ export class Painter {
         for (let i = 2; i + 1 < pts.length; i += 2) agiLine(pts[i - 2], pts[i - 1], pts[i], pts[i + 1], this.plot);
         return;
       case 'fill': {
-        // a fill only turns white pixels another colour, so the pixels it fills are the ones it changes
-        const { touched, onWrite } = this;
-        const filled = touched || onWrite
+        const { touched, onWrite, priorityTouched, onPriorityWrite } = this;
+        const onVis = touched || onWrite
           ? (i: number) => {
               if (touched) touched[i] = 1;
               onWrite?.(i);
             }
           : undefined;
-        for (let i = 0; i + 1 < pts.length; i += 2) agiFill(this.fb, pts[i], pts[i + 1], this.color, filled);
+        const onPri = priorityTouched || onPriorityWrite
+          ? (i: number) => {
+              if (priorityTouched) priorityTouched[i] = 1;
+              onPriorityWrite?.(i);
+            }
+          : undefined;
+        for (let i = 0; i + 1 < pts.length; i += 2) {
+          agiFillDual(
+            this.fb,
+            this.priorityFb,
+            pts[i],
+            pts[i + 1],
+            this.color,
+            this.priorityColor,
+            this.enabled,
+            this.priorityEnabled,
+            onVis,
+            onPri,
+          );
+        }
         return;
       }
       case 'plot':
@@ -78,21 +120,36 @@ export class Painter {
   }
 }
 
-/** Paint a whole op list (or its first `limit` ops) onto a fresh white framebuffer. */
-export function execute(ops: readonly Op[], limit = ops.length): Framebuffer {
+/** Paint a whole op list (or its first `limit` ops) onto fresh visual + priority framebuffers. */
+export function executeScreens(ops: readonly Op[], limit = ops.length): { visual: Framebuffer; priority: Framebuffer } {
   const painter = new Painter();
   const n = Math.min(limit, ops.length);
   for (let i = 0; i < n; i++) painter.apply(ops[i]);
-  return painter.fb;
+  return { visual: painter.fb, priority: painter.priorityFb };
 }
 
-/** Bytes a line op would take as its AGI opcode (falls back to F6 when relative steps exceed ±7). */
+/** Paint a whole op list (or its first `limit` ops) onto a fresh white visual framebuffer. */
+export function execute(ops: readonly Op[], limit = ops.length): Framebuffer {
+  return executeScreens(ops, limit).visual;
+}
+
+/** True if the op list ever enables priority-screen drawing. */
+export function hasPriorityOps(ops: readonly Op[]): boolean {
+  return ops.some((op) => op.kind === 'priority');
+}
+
+/**
+ * Bytes a line op would take as its AGI opcode (falls back to F6 when relative steps don't fit F7).
+ * Note: in AGI F7 relative lines, dx = -7 encodes as 0xF0..0xFF which collides with opcodes, so dx ∈ [-6, 7] and dy ∈ [-7, 7].
+ */
 function lineBytes(points: number[], style: LineStyle | undefined): number {
   const n = points.length / 2;
   if (style === 'rel') {
     let fits = true;
     for (let i = 2; i < points.length; i += 2) {
-      if (Math.abs(points[i] - points[i - 2]) > 7 || Math.abs(points[i + 1] - points[i - 1]) > 7) fits = false;
+      const dx = points[i] - points[i - 2];
+      const dy = points[i + 1] - points[i - 1];
+      if (dx < -6 || dx > 7 || dy < -7 || dy > 7) fits = false;
     }
     if (fits) return 1 + 2 + (n - 1);
   }
@@ -107,6 +164,7 @@ export function estimateAgiBytes(ops: readonly Op[]): number {
   for (const op of ops) {
     switch (op.kind) {
       case 'color':
+      case 'priority':
         bytes += 2;
         break;
       case 'pen':
@@ -114,6 +172,7 @@ export function estimateAgiBytes(ops: readonly Op[]): number {
         bytes += 2;
         break;
       case 'nocolor':
+      case 'nopriority':
         bytes += 1;
         break;
       case 'line':

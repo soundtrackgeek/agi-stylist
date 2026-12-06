@@ -1,0 +1,41 @@
+# Priority (depth) screen and control lines example.
+# Shows how trees at different depths get matching priority bands so actors can walk
+# behind them, while a pond gets a water control zone (3) and a doorway gets a trigger (2).
+scene "Forest clearing (priority depth)"
+variants day, night
+
+# Backdrop: default priority 4 (background), so no priority drawing needed yet
+horizon 32
+color brown
+polygon trail([[82, 34], [84, 98], [76, 167]], 18, 32)
+
+# Pond on the right: draw visual + priority water control (3 = cyan)
+priority 3
+pond 122, 118, 22, 12
+nopriority
+
+# Far pine tree (base at y = 78 → priority band 7)
+priority priority_at(78)
+pine 114, 78, 0.85, seed: 2
+nopriority
+
+# Near deciduous tree (base at y = 148 → priority band 13, actor can walk behind it)
+priority priority_at(148)
+tree 42, 148, 1.25, seed: 5
+nopriority
+
+# Invisible walkable boundary along the far horizon (priority-only barrier = 0 / black)
+nocolor
+priority 0
+line 0, 34, 159, 34
+# Invisible trigger strip across the northern path exit (priority 2 = green)
+priority 2
+line 76, 36, 88, 36
+nopriority
+
+if variant == "night" {
+  night()
+  stars 24, 1, 14
+  moon 130, 10, 5
+}
+frame

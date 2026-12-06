@@ -17,6 +17,7 @@
     "trace": "tsx app/scripts/trace.ts",
     "screenshot": "node app/scripts/screenshot.mjs",
     "render": "tsx app/scripts/render.ts",
+    "export:agi": "tsx app/scripts/export-agi.ts",
     "grid": "tsx app/scripts/grid.ts",
     "style-stats": "tsx app/scripts/style-stats.ts",
     "regions": "tsx app/scripts/regions.ts",

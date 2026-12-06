@@ -3,7 +3,7 @@
 //   pnpm render <scene.pic>... [--variant <name>|all] [--out <dir>] [--scale <n>]
 //                                    [--compare [<reference.png>] [--confusion]] [--steps <n>]
 //                                    [--crop x1,y1,x2,y2] [--beside <picture.png>] [--grid]
-//                                    [--overlay <ink.png>] [--name <slug>]
+//                                    [--overlay <ink.png>] [--priority] [--name <slug>]
 //
 // Writes <out>/<name>[-<variant>].png at display aspect (each logical pixel is 2·scale × scale,
 // scale 1-16, default 2). With no --variant the scene's default (first) variant is rendered.
@@ -33,7 +33,7 @@
 // Exit codes: 0 ok, 1 a scene failed to compile or had nothing to compare with, 2 bad arguments.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { execute } from '../src/engine/execute.ts';
+import { execute, executeScreens } from '../src/engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../src/engine/framebuffer.ts';
 import { COLOR_NAMES } from '../src/engine/palette.ts';
 import { compileProgram, declaredVariants, DEFAULT_VARIANT, formatDiagnostic, parse, PicError } from '../src/lang/index.ts';
@@ -51,6 +51,7 @@ interface Args {
   crop?: Crop;
   beside?: string;
   overlay?: string;
+  priority: boolean;
   grid: boolean;
   name?: string;
 }
@@ -65,7 +66,7 @@ function intOption(name: string, raw: string | undefined, min: number, max: numb
 }
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { files: [], out: 'out', scale: 2, steps: 0, confusion: false, grid: false };
+  const a: Args = { files: [], out: 'out', scale: 2, steps: 0, confusion: false, priority: false, grid: false };
   const value = (i: number, name: string) => {
     const v = argv[i];
     if (v === undefined || v.startsWith('--')) throw new UsageError(`${name} needs a value`);
@@ -82,6 +83,7 @@ function parseArgs(argv: string[]): Args {
     else if (v === '--beside') a.beside = value(++i, '--beside');
     else if (v === '--grid') a.grid = true;
     else if (v === '--overlay') a.overlay = value(++i, '--overlay');
+    else if (v === '--priority') a.priority = true;
     else if (v === '--name') {
       a.name = value(++i, '--name');
       if (!/^[\w.-]+$/.test(a.name) || /^\.+$/.test(a.name)) throw new UsageError('--name may only use letters, digits, - _ and .');
@@ -157,7 +159,7 @@ function confusion(target: Framebuffer, fb: Framebuffer, top = 10): string {
 function referenceFor(file: string, source: string): string | undefined {
   const m = /^#\s*@reference\s+(\S+)/m.exec(source);
   if (m) return `reference/${m[1]}.png`;
-  const rel = relative('scenes', file);
+  const rel = relative('scenes', file).replace(/\\/g, '/');
   if (rel.startsWith('kq1/')) return `reference/${rel.replace(/\.pic$/, '.png')}`;
   return undefined;
 }
@@ -205,10 +207,12 @@ for (const file of args.files) {
       failed = true;
       continue;
     }
-    const fb = execute(r.ops);
+    const screens = executeScreens(r.ops);
+    const fb = screens.visual;
     const suffix = variants.length > 1 || args.variant ? `-${variant}` : '';
     const outPath = join(args.out, `${name}${suffix}.png`);
     const overlayPath = join(args.out, `${name}${suffix}-overlay.png`);
+    const priorityPath = join(args.out, `${name}${suffix}-priority.png`);
     for (const w of r.warnings) console.log(`warning: ${formatDiagnostic(w)}`);
     for (const l of r.logs) console.log(l);
     let line = `${outPath}  ${r.title ? `"${r.title}" ` : ''}[${variant}]  ${r.ops.length} ops`;
@@ -233,6 +237,10 @@ for (const file of args.files) {
     }
     if (args.beside) line += `  (beside ${args.beside})`;
     if (overlay) line += `\n    with the overlay (${args.overlay}): ${overlayPath}`;
+    if (args.priority) {
+      writePanelsPng(priorityPath, [{ fb: screens.priority }], args.scale, args.crop, { grid: args.grid });
+      line += `\n    priority screen: ${priorityPath}`;
+    }
     if (args.steps > 0) {
       const frames: Array<{ fb: Framebuffer }> = [];
       for (let k = 1; k <= args.steps; k++) frames.push({ fb: execute(r.ops, Math.round((r.ops.length * k) / args.steps)) });

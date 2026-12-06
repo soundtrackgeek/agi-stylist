@@ -31,6 +31,7 @@ Worked examples: `examples/*.pic` in this skill are small and focused:
 - `turtle-tree`
 - `day-night-cottage`
 - `feature-object` (a glowing golden apple)
+- `priority-depth` (AGI priority/depth bands and control lines)
 
 `scenes/handmade/lakeside.pic` is a full recreation of a KQ1 screen.
 

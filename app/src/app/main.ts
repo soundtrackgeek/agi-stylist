@@ -1,3 +1,4 @@
+import { encodeAgiPicture } from '../engine/agi-binary.ts';
 import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
@@ -20,6 +21,7 @@ const state = {
   preferredVariant: undefined as string | undefined,
   speed: 'paint' as Speed,
   compare: false,
+  showPriority: false,
   /** Playback paused by the user (or by stepping). Cleared when a scene loads. */
   paused: false,
   /** A scene with an original picture waits, showing it, until the user rasterizes it. */
@@ -311,6 +313,7 @@ function routeFor(index: number, variant?: string) {
   if (variant) params.set('variant', variant);
   if (state.speed !== 'paint') params.set('speed', state.speed);
   if (state.compare) params.set('compare', '1');
+  if (state.showPriority) params.set('priority', '1');
   const q = params.toString();
   return `#/scene/${SCENES[index].id}${q ? `?${q}` : ''}`;
 }
@@ -343,6 +346,9 @@ function applyRoute() {
   state.speed = speed && speed in SPEEDS ? (speed as Speed) : 'paint';
   state.compare = params.get('compare') === '1';
   $<HTMLInputElement>('compare-toggle').checked = $<HTMLInputElement>('compare-toggle-status').checked = state.compare;
+  state.showPriority = params.get('priority') === '1';
+  stage.showPriority = state.showPriority;
+  $('priority-toggle').setAttribute('aria-pressed', String(state.showPriority));
   renderSpeeds();
   loadScene();
   // there used to be a "step" speed: such a link opens paused at the start, ready for +1
@@ -623,6 +629,32 @@ for (const id of ['compare-toggle', 'compare-toggle-status']) {
   };
 }
 $('welcome-open').onclick = () => openWelcome(() => $('welcome-open').focus());
+$('priority-toggle').onclick = () => {
+  state.showPriority = !state.showPriority;
+  stage.showPriority = state.showPriority;
+  $('priority-toggle').setAttribute('aria-pressed', String(state.showPriority));
+  history.replaceState(null, '', routeFor(state.index, state.variant));
+};
+$('export-agi').onclick = () => {
+  if (!state.ops.length) return;
+  const scene = SCENES[state.index];
+  const encoded = encodeAgiPicture(state.ops);
+  const slug = scene.id.replace(/\//g, '-');
+  const v = state.result?.variant;
+  const suffix = state.result && state.result.variants.length > 1 && v ? `-${v}` : '';
+  const filename = `${slug}${suffix}.agi`;
+  const blob = new Blob([encoded.bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const tags = [encoded.bakedMode, ...(encoded.hasPriority ? ['priority'] : [])].join(', ');
+  const msg = `Exported ${filename} (${encoded.bytes.length} bytes, ${tags})`;
+  $('messages').insertAdjacentHTML('beforeend', `<div>› ${escapeHtml(msg)}</div>`);
+  $('messages').tabIndex = 0;
+};
 $('edit').onclick = () => setEditing(!state.editing);
 $('run').onclick = runEditor;
 $('editor').addEventListener('keydown', (e) => {
@@ -650,6 +682,7 @@ window.addEventListener('keydown', (e) => {
     toEnd();
   }
   else if (e.key === 'c') $('compare-toggle').click();
+  else if (e.key === 'd') $('priority-toggle').click();
 });
 window.addEventListener('hashchange', applyRoute);
 
@@ -658,7 +691,19 @@ declare global {
   interface Window {
     __kq: {
       scenes: string[];
-      current(): { id: string; variant: string; done: boolean; paused: boolean; awaitingRasterize: boolean; position: number; opCount: number; hash: string; finalHash: string };
+      current(): {
+        id: string;
+        variant: string;
+        done: boolean;
+        paused: boolean;
+        awaitingRasterize: boolean;
+        position: number;
+        opCount: number;
+        hash: string;
+        priorityHash: string;
+        showingPriority: boolean;
+        finalHash: string;
+      };
     };
   }
 }
@@ -673,6 +718,8 @@ window.__kq = {
     position: stage.position,
     opCount: state.ops.length,
     hash: stage.framebuffer.hash(),
+    priorityHash: stage.priorityFramebuffer.hash(),
+    showingPriority: stage.showPriority,
     finalHash: state.finalHash,
   }),
 };

@@ -1,17 +1,22 @@
-import { EGA_PALETTE, WHITE } from './palette.ts';
+import { EGA_PALETTE, PRIORITY_EMPTY, WHITE } from './palette.ts';
 
 /** Logical AGI picture size. Each logical pixel is displayed twice as wide as it is tall. */
 export const PIC_WIDTH = 160;
 export const PIC_HEIGHT = 168;
 
-/** A 160×168 visual screen holding EGA palette indices. Starts all white, like AGI. */
+/** A 160×168 AGI screen buffer holding 4-bit (0-15) palette or priority indices. */
 export class Framebuffer {
   readonly width = PIC_WIDTH;
   readonly height = PIC_HEIGHT;
   readonly pixels: Uint8Array;
 
-  constructor(pixels?: Uint8Array) {
-    this.pixels = pixels ?? new Uint8Array(PIC_WIDTH * PIC_HEIGHT).fill(WHITE);
+  constructor(pixels?: Uint8Array, initial = WHITE) {
+    this.pixels = pixels ?? new Uint8Array(PIC_WIDTH * PIC_HEIGHT).fill(initial);
+  }
+
+  /** Create a blank AGI priority screen, initialised to 4 (red) as in the interpreter. */
+  static priority(): Framebuffer {
+    return new Framebuffer(undefined, PRIORITY_EMPTY);
   }
 
   get(x: number, y: number): number {

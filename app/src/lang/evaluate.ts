@@ -1,7 +1,7 @@
 import { MAX_TEXTURE, type PenShape } from '../engine/brush.ts';
 import { PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op, SourceRef } from '../engine/ops.ts';
-import { COLOR_ALIASES, COLOR_NAMES } from '../engine/palette.ts';
+import { COLOR_ALIASES, COLOR_NAMES, priorityForY } from '../engine/palette.ts';
 import type { Arg, Expr, Program, Stmt } from './ast.ts';
 import { PicError, type Diagnostic, type Loc } from './errors.ts';
 import { parse } from './parser.ts';
@@ -635,6 +635,25 @@ class Interpreter {
       this.emit({ kind: 'nocolor' });
       this.turtleOp = undefined;
       return null;
+    });
+    def('priority', (a, n, at) => {
+      noNamed('priority', n, at);
+      arity('priority', a, 1, 1, at);
+      this.emit({ kind: 'priority', color: this.color(a[0], at) });
+      this.turtleOp = undefined;
+      return null;
+    });
+    def('nopriority', (a, n, at) => {
+      noNamed('nopriority', n, at);
+      arity('nopriority', a, 0, 0, at);
+      this.emit({ kind: 'nopriority' });
+      this.turtleOp = undefined;
+      return null;
+    });
+    def('priority_at', (a, n, at) => {
+      noNamed('priority_at', n, at);
+      arity('priority_at', a, 1, 1, at);
+      return priorityForY(Math.round(this.num(a[0], at, 'y')));
     });
     def('line', (a, n, at) => {
       noNamed('line', n, at);

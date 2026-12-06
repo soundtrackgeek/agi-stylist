@@ -31,6 +31,20 @@ export const COLOR_ALIASES: Record<string, number> = {
 
 export const WHITE = 15;
 
+/** Default blank AGI priority screen value (4 = red, the furthest background band). */
+export const PRIORITY_EMPTY = 4;
+
+/**
+ * Sierra AGI v2 priority band for a given screen row y (0-167):
+ * rows 0-47 map to priority 4, then each 12-row band steps up through 14 (rows 156-167).
+ * Priority 15 is reserved for foreground objects always drawn in front; 0-3 are control lines
+ * (0 unconditional barrier, 1 conditional barrier, 2 trigger, 3 water).
+ */
+export function priorityForY(y: number): number {
+  if (y < 48) return PRIORITY_EMPTY;
+  return Math.min(14, Math.floor(y / 12) + 1);
+}
+
 /** Map an RGB triple to its EGA palette index, or -1 if it is not an exact palette colour. */
 export function rgbToIndex(r: number, g: number, b: number): number {
   return EGA_PALETTE.findIndex(([pr, pg, pb]) => pr === r && pg === g && pb === b);
