@@ -142,6 +142,7 @@
         <div class="source-head">
           <span id="source-path"></span>
           <button id="ego-toggle" aria-pressed="false" title="Walk Ego around the scene with Arrows/WASD or click (e)" aria-keyshortcuts="e">walk</button>
+          <button id="map-toggle" aria-pressed="false" title="Open interactive connected Quest World Map (w)" aria-keyshortcuts="w">map</button>
           <button id="sound-toggle" aria-pressed="false" title="Toggle Tandy 3-voice music & Sierra SFX (m)" aria-keyshortcuts="m">♪ off</button>
           <button id="tools-toggle" aria-expanded="false" aria-controls="tools-menu" title="View & creation tools: priority, coordinate grid/picker, CRT shader, retro palettes">tools ▾</button>
           <button id="import-btn" title="Import & decompile a Sierra AGI (.agi/.pic) picture or VIEW (.agv) sprite">import</button>
@@ -224,6 +225,17 @@
       </aside>
     </main>
     <section id="gallery" aria-label="Scene gallery"></section>
+    <div id="worldmap-modal" role="dialog" aria-modal="true" aria-label="Quest World Map" hidden>
+      <div class="wm-dialog">
+        <div class="wm-head">
+          <h2>Quest World Map</h2>
+          <span id="wm-summary"></span>
+          <button id="wm-close" type="button" aria-label="Close world map">✕</button>
+        </div>
+        <div id="wm-body"></div>
+        <div class="wm-foot">Click any room to warp directly there · Green = open passage · Dashed red = locked exit</div>
+      </div>
+    </div>
     <footer>Created by <a href="https://mordenstar.com/projects" target="_blank" rel="noopener">Shaun Pedicini</a> · <a href="%REPO_URL%" target="_blank" rel="noopener">Source on GitHub</a></footer>
     <script type="module" src="/src/app/main.ts"></script>
   </body>

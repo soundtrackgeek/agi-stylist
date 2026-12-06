@@ -1,0 +1,185 @@
+# Deck B Airlock Bay: room 2 of the playable 3-room Space Quest mini-adventure.
+# Connects Starship Bridge (right hatch) to Xenon IV Surface (central outer airlock).
+# Showcases sci-fi stdlib, dynamic outer blast doors (`flag("airlock-open")`), priority cargo,
+# pressurized steam animation, EVA locker, Plasma Cell pickup, and Tandy 3-voice audio.
+scene "Deck B Airlock Bay"
+variants normal, depressurized
+
+# ---- angled metallic airlock bay shell ----
+let r = room(22, 22, 137, 108)
+
+# Ceiling with amber hazard strips
+color darkgrey
+polygon r[3]
+color yellow
+rect 46, 8, 66, 11
+rect 94, 8, 114, 11
+color black
+outline r[3]
+
+# Back metallic bulkhead wall
+bulkhead 22, 22, 137, 108, lightgrey, darkgrey
+
+# Left & right sloped side bulkheads
+color darkgrey
+polygon r[1]
+polygon r[2]
+color black
+outline r[1]
+outline r[2]
+for y in [40, 64, 88] {
+  line 0, y - 8, 22, y
+  line 137, y, 159, y - 8
+}
+
+# Heavy deck plating floor with yellow caution stripes
+color darkgrey
+polygon r[4]
+color lightgrey
+polygon 32, 108, 127, 108, 148, 167, 11, 167
+color yellow
+line 32, 108, 11, 167
+line 127, 108, 148, 167
+color darkgrey
+for y in [118, 132, 148] {
+  line 18, y, 141, y
+}
+color black
+outline r[4]
+
+# ---- massive central outer airlock hatch (opens when "airlock-open" is set!) ----
+color darkgrey
+rect 56, 36, 104, 108
+color black
+line 56, 36, 104, 36, 104, 108, 56, 108, 56, 36
+# Caution threshold strip along the base
+color yellow
+rect 58, 104, 102, 107
+color black
+for hx in [62, 70, 78, 86, 94] {
+  line hx, 104, hx + 3, 107
+}
+
+if flag("airlock-open") {
+  # Blast doors retracted wide open — crimson alien sky & desert vista of Xenon IV beyond!
+  color black
+  rect 62, 42, 98, 74
+  # Distant ringed crimson planet peeking over the Xenon horizon
+  planet 86, 56, 7, lightred, red, true
+  color red
+  polygon 62, 74, 72, 68, 84, 72, 98, 66, 98, 84, 62, 84
+  color brown
+  rect 62, 84, 98, 103
+  color lightgrey
+  rect 58, 42, 62, 103
+  rect 98, 42, 102, 103
+  color lightgreen
+  rect 76, 37, 84, 40
+  color black
+  line 62, 42, 62, 103
+  line 98, 42, 98, 103
+  animate "twinkle", 80, 38, c: lightgreen
+  animate "twinkle", 70, 50, c: white
+} else {
+  # Heavy sealed double blast doors with locking wheel & red status lamp
+  color lightgrey
+  rect 60, 42, 100, 103
+  color darkgrey
+  rect 62, 44, 79, 101
+  rect 81, 44, 98, 101
+  color black
+  line 80, 42, 80, 103
+  # Central mechanical pressure wheel
+  color yellow
+  ellipse 80, 72, 6, 8
+  color darkgrey
+  ellipse 80, 72, 3, 4
+  color black
+  line 74, 72, 86, 72
+  line 80, 64, 80, 80
+  # Red locked status lamp
+  color lightred
+  rect 76, 37, 84, 40
+  animate "twinkle", 80, 38, c: lightred
+}
+
+# ---- left EVA suit locker & airlock pressure console ----
+color darkgrey
+rect 26, 46, 50, 76
+color blue
+rect 29, 50, 47, 72
+color white
+rect 34, 54, 42, 69
+color lightcyan
+rect 36, 56, 40, 60
+color black
+line 26, 46, 50, 46, 50, 76, 26, 76, 26, 46
+console 26, 78, 50, 108, lightgrey, cyan, seed: 4
+
+# ---- right inner blast door back to Starship Bridge ----
+airlock 124, 48, 18, 108, lightgrey, darkgrey
+animate "twinkle", 124, 50, c: lightgreen
+
+# Pressurized deck steam vent near the left bulkhead
+animate "smoke", 28, 114, c: lightgrey
+
+# ---- foreground cargo pallet on the left deck (base y = 148 → priority 13, Ego walks behind!) ----
+priority priority_at(148)
+crates 24, 148, 16, 16, brown, yellow
+crates 38, 152, 12, 12, darkgrey, lightgrey
+nopriority
+
+# ---- invisible AGI control lines ----
+nocolor
+priority 0
+line 22, 109, 137, 109
+line 22, 109, 0, 167
+line 137, 109, 159, 167
+# Foreground crate footprint
+line 16, 148, 44, 152
+# Door triggers (priority 2 = green)
+priority 2
+line 64, 110, 96, 110
+line 116, 110, 132, 110
+nopriority
+
+# ---- depressurized variant lighting ----
+if variant == "depressurized" {
+  remap {
+    lightgrey: darkgrey,
+    darkgrey: blue,
+    yellow: lightred,
+    cyan: blue,
+    white: lightcyan
+  }
+  animate "twinkle", 56, 9, c: lightred
+  animate "twinkle", 104, 9, c: lightred
+}
+
+# ---- clickable Sierra hotspots, Plasma Cell pickup, puzzle & room exits ----
+if flag("airlock-open") {
+  hotspot 56, 36, 104, 108, "Outer Airlock", "The heavy blast doors stand wide open, looking out across the dusty red horizon of Xenon IV!"
+} else {
+  hotspot 56, 36, 104, 108, "Outer Airlock", "Massive sealed blast doors leading to the surface of Xenon IV. A red lock light blinks overhead."
+}
+hotspot 26, 46, 50, 76, "EVA Suit Locker", "A pressurized locker holding spare StarCon helmets and space suits."
+hotspot 26, 78, 50, 108, "Airlock Panel", "The hatch cycle console. A glowing slot reads: SWIPE KEYCARD TO CYCLE OUTER AIRLOCK."
+hotspot 115, 48, 133, 108, "Bridge Hatch", "The inner blast door leading back up to the Starship Arcada Bridge."
+hotspot 14, 130, 46, 154, "Cargo Pallet", "Mag-locked supply crates bolted to the airlock deck."
+
+item "plasma-cell", 54, 120, "Plasma Cell", "A charged amber StarCon plasma power cell resting beside the EVA locker.", "You grab the humming amber Plasma Cell!", c: yellow, points: 5
+action "open", "airlock", "You swipe the StarCon keycard across the cycle panel. Hydraulics hiss and the outer blast doors rumble open to Xenon IV!", requires: "keycard", missing: "The airlock panel flashes RED: STARCON KEYCARD REQUIRED (check the Starship Bridge).", sets: "airlock-open", points: 5
+action "open", "panel", "You swipe the StarCon keycard across the cycle panel. Hydraulics hiss and the outer blast doors rumble open to Xenon IV!", requires: "keycard", missing: "The airlock panel flashes RED: STARCON KEYCARD REQUIRED (check the Starship Bridge).", sets: "airlock-open", points: 5
+
+exit 114, 108, 136, 115, "custom/starship-bridge", 36, 118, "right"
+exit 62, 108, 98, 113, "custom/xenon-surface", 76, 156, "up", requires: "airlock-open", blocked: "The outer airlock blast doors are sealed tight! Use your keycard on the airlock panel first."
+
+ego "astronaut"
+npc "chief-vance", "astronaut", 104, 132, "Deck Chief Vance", "A veteran StarCon deck officer checking airlock seals with a handheld scanner.", "'Watch your boots out on Xenon IV, Captain! Grab that spare Plasma Cell—there's an ancient alien monolith on the crater rim.'", dir: "left", after_flag: "airlock-open", after_dialogue: "'Outer hatch is green and cycling! Step through to reach the Xenon IV crater rim.'"
+
+music "O4 L8 E4 G4 F#4 D4 | E4 B4 A4 G4 | F#4 A4 G4 E4 | D4 F#4 E2",
+      "O3 L4 B > E D < B | B > E C < B | A > D < B G | A A G2",
+      "O3 L8 E E R E D D R D | E E R E C C R C | D D R D E E R E | D D B D E4 R4",
+      tempo: 112, title: "Deck B Airlock Hum"
+
+frame

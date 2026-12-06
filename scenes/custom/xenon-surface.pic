@@ -1,0 +1,206 @@
+# Xenon IV Crater Rim: finale room of the playable 3-room Space Quest mini-adventure.
+# Showcases an alien desert planet with a looming ringed crimson gas giant, luminous cyan
+# mineral geyser (priority 3 water), ancient alien monolith (lights up when "beacon-lit" is set!),
+# custom inline PicScript `alien` sprite NPC, priority rock spire, and Tandy 3-voice themes.
+scene "Xenon IV Crater Rim"
+variants dusk, storm
+
+# ---- deep alien night sky with giant ringed crimson gas giant & twin moons ----
+color black
+rect 0, 0, 159, 54
+stars 34, 1, 44, seed: 11
+planet 114, 24, 16, lightred, red, true
+planet 34, 16, 6, lightcyan, cyan, false
+animate "twinkle", 16, 10, c: white
+animate "twinkle", 62, 14, c: lightcyan
+animate "twinkle", 146, 12, c: yellow
+
+# ---- jagged violet & crimson alien mesa ridges along the horizon ----
+color magenta
+polygon 0, 54, 0, 42, 16, 34, 34, 42, 54, 30, 74, 44, 96, 36, 118, 46, 140, 32, 159, 40, 159, 54
+color red
+polygon 0, 58, 0, 48, 22, 42, 44, 50, 68, 40, 92, 48, 124, 42, 148, 48, 159, 44, 159, 58
+color black
+line 0, 56, 159, 56
+
+# ---- ochre & rust alien crater plain ----
+color brown
+rect 0, 57, 159, 167
+# Crater rim contour bands & dusty canyon trail heading south to the Airlock Bay
+color lightred
+polygon 0, 62, 159, 62, 159, 76, 0, 76
+polygon 62, 76, 98, 76, 110, 167, 50, 167
+color red
+line 0, 76, 159, 76
+line 10, 94, 54, 94
+line 106, 104, 152, 104
+color yellow
+# Scattered alien mineral pebbles
+for i in 0..10 {
+  plot 14 + noise(1, i) * 130, 82 + noise(2, i) * 74
+}
+
+# ---- glowing cyan alien geyser pool on the right (priority 3 = water) ----
+priority 3
+pond 122, 118, 24, 12, seed: 9, c: cyan, ripple: lightcyan
+nopriority
+animate "water", 98, 108, 48, 20
+animate "smoke", 122, 110, c: lightcyan
+
+# ---- ancient alien obelisk monolith (base y = 112 → priority 10; lights up on "beacon-lit"!) ----
+if flag("beacon-lit") {
+  # Towering cyan & yellow hyperspace beacon shooting into the alien sky!
+  color cyan
+  line 76, 0, 72, 72
+  line 84, 0, 88, 72
+  color lightcyan
+  line 78, 0, 76, 72
+  line 82, 0, 84, 72
+  color yellow
+  line 80, 0, 80, 72
+  animate "twinkle", 80, 64, c: yellow
+  animate "twinkle", 80, 36, c: lightcyan
+  animate "twinkle", 80, 16, c: white
+}
+
+priority priority_at(112)
+color darkgrey
+polygon 71, 112, 74, 72, 86, 72, 89, 112
+color lightgrey
+polygon 74, 112, 76, 74, 81, 74, 80, 112
+if flag("beacon-lit") {
+  color lightcyan
+  rect 78, 78, 82, 104
+  color yellow
+  rect 79, 82, 81, 98
+} else {
+  color blue
+  rect 78, 80, 82, 102
+  color cyan
+  line 80, 82, 80, 100
+}
+color black
+outline 71, 112, 74, 72, 86, 72, 89, 112
+nopriority
+
+# ---- foreground alien basalt rock spire on the left (base y = 148 → priority 13, Ego walks behind!) ----
+priority priority_at(148)
+color darkgrey
+polygon 14, 148, 20, 104, 28, 96, 36, 112, 42, 148
+color red
+polygon 22, 148, 26, 102, 29, 102, 32, 148
+color black
+outline 14, 148, 20, 104, 28, 96, 36, 112, 42, 148
+nopriority
+
+# ---- near foreground alien crystal bush on bottom-right (base y = 160 → priority 14) ----
+priority priority_at(160)
+color magenta
+polygon 132, 160, 138, 140, 144, 160
+polygon 140, 160, 147, 134, 154, 160
+color lightmagenta
+line 138, 142, 138, 158
+line 147, 136, 147, 158
+color black
+outline 132, 160, 138, 140, 144, 160
+outline 140, 160, 147, 134, 154, 160
+nopriority
+
+# ---- invisible AGI control lines ----
+nocolor
+priority 0
+# Horizon ridge barrier + monolith base + foreground rock & crystal footprints
+line 0, 58, 159, 58
+line 70, 112, 90, 112
+line 14, 148, 42, 148
+line 132, 160, 154, 160
+# South boarding path trigger back to Deck B Airlock Bay (2 = green)
+priority 2
+line 56, 165, 104, 165
+nopriority
+
+# ---- ion storm variant ----
+if variant == "storm" {
+  remap {
+    brown: darkgrey,
+    lightred: magenta,
+    red: blue,
+    magenta: lightmagenta,
+    yellow: lightcyan
+  }
+  animate "twinkle", 46, 28, c: yellow
+  animate "twinkle", 96, 34, c: white
+}
+
+# ---- clickable Sierra hotspots, Star Crystal reward, monolith puzzle & south exit ----
+if flag("beacon-lit") {
+  hotspot 70, 70, 90, 114, "Alien Monolith", "Energized by your Plasma Cell, the ancient obelisk fires a dazzling hyperspace beacon into orbit!"
+} else {
+  hotspot 70, 70, 90, 114, "Alien Monolith", "A weathered basalt obelisk inscribed with glowing cyan glyphs. A cylindrical power socket sits dark at its center."
+}
+hotspot 96, 104, 148, 132, "Mineral Geyser", "Steaming turquoise alien spring water bubbles gently in the crater basin."
+hotspot 96, 6, 134, 42, "Ringed Gas Giant", "The colossal crimson gas giant fills half the Xenon sky."
+hotspot 14, 94, 44, 150, "Basalt Spire", "A towering volcanic spire—tall enough to shelter behind."
+hotspot 56, 148, 104, 167, "Boarding Path", "Footprints lead south back to the Starship Arcada's Deck B Airlock Bay."
+
+item "star-crystal", 80, 120, "Star Crystal", "A radiant faceted Star Crystal materialized at the base of the energized monolith!", "You claim the radiant Star Crystal! The Xenon IV expedition is a complete triumph!", c: lightcyan, points: 10, requires: "beacon-lit"
+action "use", "monolith", "You slot the amber Plasma Cell into the obelisk! A beam of starlight shoots skyward and a radiant Star Crystal materializes at its base!", requires: "plasma-cell", missing: "The monolith's power socket is empty. Perhaps there's a spare Plasma Cell in the Deck B Airlock Bay.", sets: "beacon-lit", points: 5
+
+exit 54, 164, 106, 167, "custom/airlock-bay", 76, 116, "down"
+
+# ---- custom inline PicScript alien scout sprite & NPC ----
+ego "astronaut"
+sprite "alien", [
+  ".g....g.",
+  "..g..g..",
+  ".KggggK.",
+  "KgKKgKKg",
+  "KgWYgWYg",
+  ".KggggK.",
+  "..KggK..",
+  ".KMMMMK.",
+  "KgMMMMgK",
+  "K.MccM.K",
+  "..KMMK..",
+  "..KggK..",
+  "..KgKg..",
+  "..KgKg..",
+  "..K..K..",
+], [
+  "..g..g..",
+  ".g....g.",
+  ".KggggK.",
+  "KgKKgKKg",
+  "KgWYgWYg",
+  ".KggggK.",
+  "..KggK..",
+  ".KMMMMK.",
+  ".KMMMMgK",
+  ".KMccM.K",
+  "..KMMK..",
+  "..KggK..",
+  ".Kg..gK.",
+  ".Kg..gK.",
+  ".KK..KK.",
+], desc: "Green Xenon IV alien scout"
+
+npc "xenon-scout", "alien", 46, 122, "Xenon Scout", "A curious bright-green alien explorer with twin antennae and glowing yellow eyes.", "'Zzzip-klak! Welcome, star-traveler! Insert a Plasma Cell into our Ancient Monolith to awaken the Star Crystal!'", patrol_x: 64, patrol_y: 122, after_flag: "beacon-lit", after_dialogue: "'Zzzip-Hooray! The Star Beacon shines again! Take the Star Crystal as a gift from Xenon IV!'"
+
+if flag("beacon-lit") {
+  music "O5 L8 G4 B > D G4 D4 | E4 G F# G4 D4 | C4 E D < B4 > D C | < A4 > D F# G2",
+        "O4 L4 B > D B B | C C B B | C C < B B | > D D < B2",
+        "O3 L4 G D G D | C G G D | C G G D | D A G2",
+        tempo: 136, title: "Star Beacon Triumph"
+} else if variant == "storm" {
+  music "O5 L8 A E F E A E B E | > C < E B E A E G# E",
+        "O4 L4 A A G# G# | A G F E",
+        "O3 L8 A A E A G# G# E G# | F F C F E E B E",
+        tempo: 140, title: "Xenon Ion Storm"
+} else {
+  music "O5 L8 D A F A D A G A | F A E A D A C A | B- F D F C G E G | A E C# E D4 R4",
+        "O4 L4 F A F A | F G F E | D F E G | E G F2",
+        "O3 L2 D A | D A | B- C | A D",
+        tempo: 98, title: "Xenon IV Crater Rim"
+}
+
+frame

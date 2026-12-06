@@ -139,11 +139,11 @@ if variant == "alert" {
 # ---- clickable Sierra hotspots & Space Quest mini-puzzle ----
 if flag("warp-ready") {
   hotspot 48, 26, 112, 74, "Main Viewport", "Streaks of cyan and white starlight blur past the transparisteel viewport as the Arcada leaps into warp!"
-  hotspot 25, 48, 43, 108, "Airlock Door", "The blast door is sealed tight for hyperspace transit. Its status lamp pulses bright cyan."
+  hotspot 25, 48, 43, 108, "Airlock Door", "The blast door leads down to Deck B Airlock Bay. Its status lamp pulses bright cyan."
   hotspot 62, 124, 98, 144, "Command Console", "Warp telemetry glows bright green across the helm: COURSE LOCKED — ESCAPING XENON SECTOR."
 } else {
   hotspot 48, 26, 112, 74, "Main Viewport", "Through the reinforced transparisteel window, a ringed crimson gas giant hangs silently in the void."
-  hotspot 25, 48, 43, 108, "Airlock Door", "A heavy sliding blast door marked DECK B. Its green status lamp hums quietly."
+  hotspot 25, 48, 43, 108, "Airlock Door", "A heavy sliding blast door marked DECK B AIRLOCK BAY. Walk up to it to head down to the bay."
   hotspot 62, 124, 98, 144, "Command Console", "The central navigation console. Blinking EGA readouts track orbital telemetry and warp power."
 }
 hotspot 52, 78, 108, 108, "Science Stations", "Twin sensor consoles displaying jagged cyan oscilloscope waves."
@@ -151,6 +151,7 @@ hotspot 126, 136, 152, 158, "Cargo Crates", "Standard-issue StarCon supply crate
 
 item "keycard", 122, 112, "Keycard", "A cyan StarCon magnetic keycard left beside the engineering terminal.", "You swipe the cyan StarCon keycard off the deck!", c: lightcyan, points: 5
 action "use", "console", "You insert the StarCon keycard. The warp drive hums to life and plots a course out of the Xenon sector!", requires: "keycard", missing: "Access denied! The command console flashes: INSERT STARCON KEYCARD.", sets: "warp-ready", points: 10
+exit 25, 108, 43, 114, "custom/airlock-bay", 118, 118, "left"
 
 ego "astronaut"
 npc "b33p", "droid", 52, 118, "Service Droid B33P", "A stout StarCon maintenance droid rolling steadily along the bridge deck.", "BEEP-BOOP! 'Captain, warp power is offline! I spotted the StarCon keycard near the right engineering terminal!'", patrol_x: 108, patrol_y: 118, after_flag: "warp-ready", after_dialogue: "BEEP-WOOHOO! 'Warp drive online! All systems green for hyperspace jump!'", sets: "met-droid", points: 2

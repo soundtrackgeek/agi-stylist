@@ -694,4 +694,27 @@ test.describe('adventure dynamic visuals', () => {
     expect((await current(page)).hash).toBe(expectedHash);
     await expect(page.locator('#source')).toContainText('Shared Neon Box');
   });
+
+  test('opens interactive World Map with both 3-room quests and warps to Xenon IV Crater Rim', async ({ page }) => {
+    await page.goto('/#/scene/custom/starship-bridge?speed=instant');
+    await ready(page, 'custom/starship-bridge');
+
+    await page.click('#map-toggle');
+    await expect(page.locator('#worldmap-modal')).toBeVisible();
+    expect((await current(page)).worldMapOpen).toBe(true);
+    expect((await current(page)).worldGraphRooms).toBe(6);
+    await expect(page.locator('.wm-cluster')).toHaveCount(2);
+    await expect(page.locator('.wm-node')).toHaveCount(6);
+    await expect(page.locator('.wm-node[data-room="custom/starship-bridge"]')).toHaveClass(/current/);
+
+    // Click Xenon IV Crater Rim node on the map to warp straight there
+    await page.click('.wm-node[data-room="custom/xenon-surface"]');
+    await expect(page.locator('#worldmap-modal')).toBeHidden();
+    await ready(page, 'custom/xenon-surface');
+    const xenon = await current(page);
+    expect(xenon.egoView).toBe('astronaut');
+    expect(xenon.npcs).toEqual(['xenon-scout']);
+    expect(xenon.hasMusic).toBe(true);
+    await expect(page.locator('#costume-select option[value="alien"]')).toBeAttached();
+  });
 });

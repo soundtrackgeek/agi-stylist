@@ -33,6 +33,7 @@ import { decodeShareSource, deserializeDrafts, DRAFTS_STORAGE_KEY, encodeShareSo
 import { Stage } from './sketch.ts';
 import type { StandaloneRoomInput } from './standalone.ts';
 import { openWelcome, welcomeSeen } from './welcome/welcome.ts';
+import { buildWorldGraph, renderWorldMap, type WorldGraph, type WorldRoomInput } from './worldmap.ts';
 
 type Speed = 'paint' | 'fast' | 'instant';
 const SPEEDS: Record<Speed, number> = { paint: 1, fast: 8, instant: Infinity };
@@ -110,6 +111,9 @@ const state = {
   costumeOverride: 'auto',
   music: undefined as SceneMusic | undefined,
   game: loadSavedGame() as GameState,
+  visitedRooms: new Set<string>(),
+  worldMapOpen: false,
+  worldGraph: null as WorldGraph | null,
   pendingSpawn: null as { sceneId: string; x: number; y: number; dir?: EgoDir } | null,
   pendingLog: null as string | null,
   hoveredHotspot: undefined as Hotspot | undefined,
@@ -415,6 +419,7 @@ function loadScene() {
   $('revert-edit').hidden = !edited;
   state.blameMap = null;
   state.blamedLine = -1;
+  state.visitedRooms.add(scene.id);
   renderSource(source);
   if (state.editing) $<HTMLTextAreaElement>('editor').value = source;
 
@@ -1325,9 +1330,75 @@ $('parser-input').addEventListener('keydown', (e) => {
 });
 $('parser-inv').onclick = () => submitParserCommand('inventory');
 
+function computeWorldGraph(): WorldGraph {
+  // Fast pre-scan: only compile scenes that mention `exit` (or are targeted by one)
+  const rooms: WorldRoomInput[] = [];
+  const compiledIds = new Set<string>();
+  const neededTargets = new Set<string>();
+
+  const scanEntry = (s: SceneEntry) => {
+    if (compiledIds.has(s.id)) return;
+    compiledIds.add(s.id);
+    try {
+      const r = compileScene(s, undefined, false);
+      rooms.push({
+        id: s.id,
+        title: r.title ?? s.name,
+        exits: r.exits,
+        itemsCount: r.items.length,
+        npcsCount: r.npcs.length,
+      });
+      for (const ex of r.exits) neededTargets.add(ex.target);
+    } catch {
+      // skip scenes with edits that currently fail compilation
+    }
+  };
+
+  for (const s of SCENES) {
+    const src = state.overrides.get(s.id) ?? s.source;
+    if (/\bexit\b/.test(src)) scanEntry(s);
+  }
+  for (const targetId of neededTargets) {
+    if (compiledIds.has(targetId)) continue;
+    const found = SCENES.find((s) => s.id === targetId);
+    if (found) scanEntry(found);
+  }
+  return buildWorldGraph(rooms);
+}
+
+function setWorldMap(open: boolean) {
+  state.worldMapOpen = open;
+  $('map-toggle').setAttribute('aria-pressed', String(open));
+  $('worldmap-modal').hidden = !open;
+  if (!open) return;
+  openPopover(null);
+  const graph = computeWorldGraph();
+  state.worldGraph = graph;
+  const visitedCount = graph.clusters.reduce(
+    (sum, c) => sum + c.nodes.filter((n) => state.visitedRooms.has(n.id)).length,
+    0,
+  );
+  $('wm-summary').textContent = `${visitedCount}/${graph.totalRooms} rooms visited · Score ${state.game.score}`;
+  renderWorldMap(
+    $('wm-body'),
+    graph,
+    { currentId: SCENES[state.index].id, visited: state.visitedRooms, game: state.game },
+    (roomId) => {
+      const idx = SCENES.findIndex((s) => s.id === roomId);
+      setWorldMap(false);
+      if (idx >= 0) navigate(idx);
+    },
+  );
+}
+
 $('ego-toggle').onclick = () => {
   openPopover(null);
   setWalking(!state.walking);
+};
+$('map-toggle').onclick = () => setWorldMap(!state.worldMapOpen);
+$('wm-close').onclick = () => setWorldMap(false);
+$('worldmap-modal').onclick = (e) => {
+  if (e.target === $('worldmap-modal')) setWorldMap(false);
 };
 $('sound-toggle').onclick = () => {
   const next = !synth.enabled;
@@ -1777,6 +1848,13 @@ window.addEventListener('blur', () => heldKeys.clear());
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   if (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
+  if (state.worldMapOpen) {
+    if (e.key === 'Escape' || e.key.toLowerCase() === 'w') {
+      e.preventDefault();
+      setWorldMap(false);
+    }
+    return;
+  }
   if (!$('agi-dialog').hidden) {
     if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -1854,6 +1932,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'g') $('picker-toggle').click();
   else if (e.key === 'h') $('hotspots-toggle').click();
   else if (e.key === 'm') $('sound-toggle').click();
+  else if (e.key === 'w') $('map-toggle').click();
   else if (e.key === 't') $('crt-toggle').click();
   else if (e.key === 'Escape') openPopover(null);
 });
@@ -1887,6 +1966,8 @@ declare global {
         audioMode: AudioHardwareMode;
         blameMode: boolean;
         blamedLine: number;
+        worldMapOpen: boolean;
+        worldGraphRooms: number;
       };
     };
   }
@@ -1916,6 +1997,8 @@ window.__kq = {
     audioMode: synth.mode,
     blameMode: state.blame,
     blamedLine: state.blamedLine,
+    worldMapOpen: state.worldMapOpen,
+    worldGraphRooms: state.worldGraph?.totalRooms ?? 0,
   }),
 };
 
