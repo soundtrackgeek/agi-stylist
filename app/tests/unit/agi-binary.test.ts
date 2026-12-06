@@ -282,4 +282,18 @@ describe('walkable Ego (priority occlusion and control lines)', () => {
     compositeEgo(rgbaFront, priority, inFront);
     expect(Buffer.from(rgbaFront).toString('hex')).not.toBe(beforeHash);
   });
+
+  it('does not bleed Ego through control lines (0-3) crossing foreground pillars (Sierra downward priority scan)', () => {
+    const src = readFileSync('scenes/custom/torchlit-keep.pic', 'utf8');
+    const r = compile(src, { file: 'scenes/custom/torchlit-keep.pic', variant: 'lit', prelude: stdlib });
+    const { visual, priority } = executeScreens(r.ops);
+    // Right pillar spans x = 131..141 (priority 13); diagonal wall barrier (0) crosses it around y = 111..131.
+    // Standing behind the pillar at x = 132, y = 132 (pri 12 < 13) must stay 100% occluded!
+    const behindPillar = { x: 132, y: 132, dir: 'down' as const, step: 0, blocked: null, onTrigger: false, inWater: false };
+    expect(egoPriority(behindPillar)).toBeLessThan(13);
+    const base = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    const composited = visual.toRGBA(new Uint8ClampedArray(160 * 168 * 4));
+    compositeEgo(composited, priority, behindPillar);
+    expect(Buffer.from(composited).equals(Buffer.from(base))).toBe(true);
+  });
 });

@@ -293,9 +293,24 @@ export function moveEgo(ego: EgoState, priorityFb: Framebuffer, dx: number, dy: 
 }
 
 /**
+ * Authentic Sierra AGI effective occlusion priority at `(px, py)`:
+ * Control pixels (0 = barrier, 1 = conditional, 2 = trigger, 3 = water) carry no depth of their own,
+ * so AGI scans downward along the column until it hits the first depth pixel (>= 4). That prevents
+ * control lines drawn across pillars, trees, or walls from letting Ego bleed through them.
+ */
+export function effectiveScenePriority(priorityFb: Framebuffer, px: number, py: number): number {
+  let p = priorityFb.get(px, py);
+  if (p >= 4) return p;
+  for (let y = py + 1; y < PIC_HEIGHT; y++) {
+    p = priorityFb.get(px, y);
+    if (p >= 4) return p;
+  }
+  return 4;
+}
+
+/**
  * Composite Ego onto a 160x168 RGBA buffer with authentic Sierra AGI priority occlusion:
- * pixels where `priorityFb[px, py] > egoPriority(ego)` stay in front of Ego (occluding him).
- * Control lines (0-3) never occlude Ego.
+ * pixels where `effectiveScenePriority(px, py) > egoPriority(ego)` stay in front of Ego.
  *
  * When `priorityView` is true, draws Ego's silhouette in his own priority-band EGA colour
  * with a bright white baseline bar so you can see depth-band transitions live.
@@ -321,8 +336,8 @@ export function compositeEgo(
       const px = ego.x + col;
       if (px < 0 || px >= PIC_WIDTH) continue;
 
-      const scenePri = priorityFb.get(px, py);
-      // In AGI, any scene pixel with priority strictly greater than Ego's priority occludes Ego.
+      const scenePri = effectiveScenePriority(priorityFb, px, py);
+      // In AGI, any scene pixel with effective priority strictly greater than Ego's priority occludes Ego.
       if (scenePri > pri) continue;
 
       // When wading in water, hide Ego's lower legs (below waist) for a classic KQ1 splash effect!
