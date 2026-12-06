@@ -52,9 +52,10 @@ describe('PicScript stdio MCP server', () => {
       { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'picscript_lint', arguments: { file: 'scenes/custom/starship-bridge.pic' } } },
       { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'picscript_render', arguments: { file: 'scenes/custom/starship-bridge.pic', variant: 'normal', scale: 1 } } },
       { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'picscript_export_agi', arguments: { file: 'scenes/custom/starship-bridge.pic', variant: 'alert' } } },
+      { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'picscript_render', arguments: { file: 'scenes/custom/starship-bridge.pic', variant: 'normal', scale: 1, flags: ['warp-ready'] } } },
     ]);
 
-    expect(replies).toHaveLength(6);
+    expect(replies).toHaveLength(7);
 
     // 1. initialize
     expect((replies[0].result as { serverInfo: { name: string } }).serverInfo.name).toBe('agi-stylist-picscript');
@@ -77,6 +78,8 @@ describe('PicScript stdio MCP server', () => {
     // 5. picscript_render returns metadata + inline PNG image
     const renderContent = (replies[4].result as { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }> }).content;
     expect(renderContent).toHaveLength(2);
+    const renderMeta = JSON.parse(renderContent[0].text!);
+    expect(renderMeta.dynamic).toBe(true);
     expect(renderContent[1].type).toBe('image');
     expect(renderContent[1].mimeType).toBe('image/png');
     const pngBytes = Buffer.from(renderContent[1].data!, 'base64');
@@ -91,5 +94,11 @@ describe('PicScript stdio MCP server', () => {
     expect(expJson.byteLength).toBeGreaterThan(1000);
     const agiBytes = Buffer.from(expJson.base64, 'base64');
     expect(agiBytes.at(-1)).toBe(0xff);
+
+    // 7. picscript_render with adventure flags alters rendered framebuffer hash
+    const warpContent = (replies[6].result as { content: Array<{ type: string; text?: string }> }).content;
+    const warpMeta = JSON.parse(warpContent[0].text!);
+    expect(warpMeta.dynamic).toBe(true);
+    expect(warpMeta.hash).not.toBe(renderMeta.hash);
   });
 });

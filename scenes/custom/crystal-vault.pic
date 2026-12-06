@@ -54,6 +54,21 @@ animate "twinkle", 30, 84, c: lightcyan
 animate "twinkle", 130, 84, c: lightmagenta
 animate "twinkle", 80, 68, c: yellow
 
+# ---- victory light beam once the Golden Crown has been claimed ----
+if flag("taken:golden-crown") || has("golden-crown") {
+  color cyan
+  line 74, 18, 68, 96
+  line 86, 18, 92, 96
+  color lightcyan
+  line 77, 16, 74, 96
+  line 83, 16, 86, 96
+  color yellow
+  line 80, 14, 80, 96
+  animate "twinkle", 80, 82, c: yellow
+  animate "twinkle", 75, 58, c: lightcyan
+  animate "twinkle", 85, 44, c: white
+}
+
 # ---- central stone treasure pedestal (base y = 118 → priority 10) ----
 priority priority_at(118)
 color lightgrey
@@ -96,7 +111,11 @@ if variant == "deep" {
 }
 
 # ---- clickable hotspots, collectible Golden Crown & south exit ----
-hotspot 66, 92, 94, 118, "Stone Pedestal", "An ancient carved marble dais set at the heart of the vault."
+if flag("taken:golden-crown") || has("golden-crown") {
+  hotspot 66, 92, 94, 118, "Stone Pedestal", "The ancient marble dais glows in a radiant beam of light—its Golden Crown now rests safely in your pack!"
+} else {
+  hotspot 66, 92, 94, 118, "Stone Pedestal", "An ancient carved marble dais set at the heart of the vault."
+}
 hotspot 18, 76, 40, 106, "Cyan Crystals", "Translucent quartz spires humming softly with subterranean magic."
 hotspot 120, 76, 142, 108, "Amethyst Spires", "Deep violet crystal shards pulsing gently in the cavern gloom."
 hotspot 2, 118, 52, 146, "Underground Pool", "Dark mineral water glows faintly from the crystals above."

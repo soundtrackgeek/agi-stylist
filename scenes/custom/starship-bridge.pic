@@ -49,12 +49,38 @@ outline r[4]
 viewport 48, 26, 112, 74, darkgrey, lightgrey, seed: 9
 planet 72, 49, 13, lightred, red, true
 planet 99, 41, 6, lightcyan, blue, false
-animate "twinkle", 58, 36, c: white
-animate "twinkle", 88, 62, c: lightcyan
-animate "twinkle", 104, 58, c: yellow
+if flag("warp-ready") {
+  # Hyperspace warp star-streaks radiating across the bridge viewport!
+  color lightcyan
+  line 60, 38, 52, 30
+  line 103, 35, 109, 29
+  line 60, 62, 52, 70
+  line 100, 62, 108, 70
+  line 58, 50, 50, 50
+  line 103, 50, 110, 50
+  color white
+  line 68, 35, 62, 29
+  line 92, 35, 98, 29
+  line 68, 65, 62, 71
+  line 92, 65, 98, 71
+  line 80, 34, 80, 28
+  line 80, 66, 80, 72
+  animate "twinkle", 80, 50, c: lightcyan
+  animate "twinkle", 54, 32, c: white
+  animate "twinkle", 106, 68, c: white
+} else {
+  animate "twinkle", 58, 36, c: white
+  animate "twinkle", 88, 62, c: lightcyan
+  animate "twinkle", 104, 58, c: yellow
+}
 
 # ---- left airlock blast door ----
 airlock 34, 48, 18, 108, lightgrey, darkgrey
+if flag("warp-ready") {
+  color lightcyan
+  rect 32, 49, 36, 51
+  animate "twinkle", 34, 50, c: lightcyan
+}
 
 # ---- flanking computer banks ----
 console 52, 78, 76, 108, lightgrey, blue, seed: 2
@@ -64,6 +90,16 @@ console 114, 76, 132, 108, darkgrey, green, seed: 8
 # ---- foreground captain's command console (base y = 144 → priority 13, Ego walks behind!) ----
 priority priority_at(144)
 console 62, 124, 98, 144, lightgrey, blue, seed: 11
+if flag("warp-ready") {
+  # Active green/yellow warp telemetry readout on the captain's console
+  color green
+  rect 66, 127, 94, 133
+  color lightgreen
+  line 68, 131, 74, 129, 80, 131, 86, 128, 92, 130
+  color yellow
+  rect 78, 128, 82, 130
+  animate "twinkle", 80, 129, c: yellow
+}
 nopriority
 
 # ---- foreground cargo crates on the right deck (base y = 154 → priority 13) ----
@@ -101,9 +137,15 @@ if variant == "alert" {
 }
 
 # ---- clickable Sierra hotspots & Space Quest mini-puzzle ----
-hotspot 48, 26, 112, 74, "Main Viewport", "Through the reinforced transparisteel window, a ringed crimson gas giant hangs silently in the void."
-hotspot 25, 48, 43, 108, "Airlock Door", "A heavy sliding blast door marked DECK B. Its green status lamp hums quietly."
-hotspot 62, 124, 98, 144, "Command Console", "The central navigation console. Blinking EGA readouts track orbital telemetry and warp power."
+if flag("warp-ready") {
+  hotspot 48, 26, 112, 74, "Main Viewport", "Streaks of cyan and white starlight blur past the transparisteel viewport as the Arcada leaps into warp!"
+  hotspot 25, 48, 43, 108, "Airlock Door", "The blast door is sealed tight for hyperspace transit. Its status lamp pulses bright cyan."
+  hotspot 62, 124, 98, 144, "Command Console", "Warp telemetry glows bright green across the helm: COURSE LOCKED — ESCAPING XENON SECTOR."
+} else {
+  hotspot 48, 26, 112, 74, "Main Viewport", "Through the reinforced transparisteel window, a ringed crimson gas giant hangs silently in the void."
+  hotspot 25, 48, 43, 108, "Airlock Door", "A heavy sliding blast door marked DECK B. Its green status lamp hums quietly."
+  hotspot 62, 124, 98, 144, "Command Console", "The central navigation console. Blinking EGA readouts track orbital telemetry and warp power."
+}
 hotspot 52, 78, 108, 108, "Science Stations", "Twin sensor consoles displaying jagged cyan oscilloscope waves."
 hotspot 126, 136, 152, 158, "Cargo Crates", "Standard-issue StarCon supply crates bolted to the deck grating."
 

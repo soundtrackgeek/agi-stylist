@@ -105,6 +105,8 @@ All drawing uses the **current colour**, set with `color`.
 | `exit x1,y1, x2,y2, "scene/id", sx,sy [, dir]` | room exit zone for walkable Ego; optional `requires: "flag"`, `blocked: "msg"` |
 | `item "id", x,y, "Name", "Desc", "Take msg"` | collectible pickup rendered with a sparkle; optional `c: col`, `points: n`, `requires: "flag"` |
 | `action "verb", "target", "msg"` | parser puzzle rule; optional `requires:`, `missing:`, `gives:`, `gives_name:`, `sets:`, `points:` |
+| `flag("name")` | returns `true` when adventure flag `"name"` is currently set (re-renders room visuals live when toggled) |
+| `has("id")` | returns `true` when item `"id"` is currently in the player's inventory |
 | `line x,y  x,y ...` | polyline through the points; a single point plots one pixel. Accepts lists of points too: `line pts` |
 | `stroke x,y  x,y ...` | like `line`, but the parts that leave the picture are clipped away (silently) instead of being bent onto the edge. Use it for lines meant to run off-screen, e.g. `stroke arc(...)`. A single point draws a dot (nothing if it is off the picture) |
 | `outline x,y  x,y  x,y ...` | closed polyline (back to the first point). Edges running off the picture are clipped, not clamped, so it is the right way to outline a shape that runs off-screen |

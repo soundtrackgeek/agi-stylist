@@ -38,6 +38,8 @@ const TOOLS = [
         scale: { type: 'integer', minimum: 1, maximum: 8, description: 'Integer scale factor (default 2 = 640×336).' },
         priority: { type: 'boolean', description: 'When true, render the AGI priority (depth) screen instead of the visual screen.' },
         palette: { type: 'string', enum: [...PALETTE_IDS], description: 'Retro display palette (default ega).' },
+        flags: { type: 'array', items: { type: 'string' }, description: 'Adventure flags to set when rendering (readable via flag("...")).' },
+        inventory: { type: 'array', items: { type: 'string' }, description: 'Inventory item IDs carried when rendering (readable via has("...")).' },
         outPath: { type: 'string', description: 'Optional output PNG file path to write on disk.' },
       },
     },
@@ -63,6 +65,8 @@ const TOOLS = [
         file: { type: 'string', description: 'Path to an existing .pic scene file.' },
         variant: { type: 'string', description: 'Variant name to export (defaults to first declared).' },
         remap: { type: 'string', enum: ['auto', 'trace', 'drop'], description: 'How to bake PicScript remap blocks (default auto).' },
+        flags: { type: 'array', items: { type: 'string' }, description: 'Adventure flags to set when exporting (readable via flag("...")).' },
+        inventory: { type: 'array', items: { type: 'string' }, description: 'Inventory item IDs carried when exporting (readable via has("...")).' },
         outPath: { type: 'string', description: 'Optional output file path to write the binary.' },
       },
     },
@@ -206,6 +210,10 @@ function readStdlibCatalogue(search?: string) {
   return entries.filter((e) => e.name.toLowerCase().includes(q) || e.section.toLowerCase().includes(q) || e.doc.toLowerCase().includes(q));
 }
 
+function stringList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
 function handleToolCall(name: string, args: Record<string, unknown>) {
   switch (name) {
     case 'picscript_render': {
@@ -215,7 +223,9 @@ function handleToolCall(name: string, args: Record<string, unknown>) {
       const pal = typeof args.palette === 'string' && (PALETTE_IDS as readonly string[]).includes(args.palette) ? (args.palette as PaletteId) : 'ega';
       const program = parse(source, file);
       const variant = typeof args.variant === 'string' ? args.variant : undefined;
-      const r = compileProgram(program, { prelude: stdlib(), variant });
+      const flags = stringList(args.flags);
+      const inventory = stringList(args.inventory);
+      const r = compileProgram(program, { prelude: stdlib(), variant, flags, inventory });
       const screens = executeScreens(r.ops);
       const fb = priority ? screens.priority : screens.visual;
       const pngBuf = framebufferToPngBuffer(fb, scale, priority ? 'ega' : pal);
@@ -231,6 +241,7 @@ function handleToolCall(name: string, args: Record<string, unknown>) {
         palette: priority ? 'ega' : pal,
         opCount: r.ops.length,
         hash: fb.hash(),
+        dynamic: r.dynamic,
         hotspots: r.hotspots.length,
         animations: r.animations.length,
         exits: r.exits.length,
@@ -257,7 +268,7 @@ function handleToolCall(name: string, args: Record<string, unknown>) {
       const program = parse(source, file);
       const variant = typeof args.variant === 'string' ? args.variant : undefined;
       const remap = (args.remap === 'trace' || args.remap === 'drop' ? args.remap : 'auto') as RemapStrategy;
-      const r = compileProgram(program, { prelude: stdlib(), variant });
+      const r = compileProgram(program, { prelude: stdlib(), variant, flags: stringList(args.flags), inventory: stringList(args.inventory) });
       const enc = encodeAgiPicture(r.ops, { remap });
       let verified = false;
       if (enc.bakedMode !== 'dropped') {

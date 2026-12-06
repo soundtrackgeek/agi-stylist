@@ -4,6 +4,7 @@
 //                                    [--compare [<reference.png>] [--confusion]] [--steps <n>]
 //                                    [--crop x1,y1,x2,y2] [--beside <picture.png>] [--grid]
 //                                    [--overlay <ink.png>] [--priority] [--name <slug>]
+//                                    [--flag <name[,...]>] [--has <item-id[,...]>]
 //
 // Writes <out>/<name>[-<variant>].png at display aspect (each logical pixel is 2·scale × scale,
 // scale 1-16, default 2). With no --variant the scene's default (first) variant is rendered.
@@ -54,6 +55,8 @@ interface Args {
   priority: boolean;
   grid: boolean;
   name?: string;
+  flags: string[];
+  inventory: string[];
 }
 
 class UsageError extends Error {}
@@ -66,7 +69,7 @@ function intOption(name: string, raw: string | undefined, min: number, max: numb
 }
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { files: [], out: 'out', scale: 2, steps: 0, confusion: false, priority: false, grid: false };
+  const a: Args = { files: [], out: 'out', scale: 2, steps: 0, confusion: false, priority: false, grid: false, flags: [], inventory: [] };
   const value = (i: number, name: string) => {
     const v = argv[i];
     if (v === undefined || v.startsWith('--')) throw new UsageError(`${name} needs a value`);
@@ -84,6 +87,8 @@ function parseArgs(argv: string[]): Args {
     else if (v === '--grid') a.grid = true;
     else if (v === '--overlay') a.overlay = value(++i, '--overlay');
     else if (v === '--priority') a.priority = true;
+    else if (v === '--flag') a.flags.push(...value(++i, '--flag').split(',').map((s) => s.trim()).filter(Boolean));
+    else if (v === '--has') a.inventory.push(...value(++i, '--has').split(',').map((s) => s.trim()).filter(Boolean));
     else if (v === '--name') {
       a.name = value(++i, '--name');
       if (!/^[\w.-]+$/.test(a.name) || /^\.+$/.test(a.name)) throw new UsageError('--name may only use letters, digits, - _ and .');
@@ -200,7 +205,7 @@ for (const file of args.files) {
     // each variant compiles on its own, so one broken variant can't hide the others
     let r;
     try {
-      r = compileProgram(program, { variant, prelude: stdlib() });
+      r = compileProgram(program, { variant, prelude: stdlib(), flags: args.flags, inventory: args.inventory });
     } catch (e) {
       if (!(e instanceof PicError)) throw e;
       console.error(`error: [${variant}] ${e.message}`);

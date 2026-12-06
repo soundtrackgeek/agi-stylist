@@ -153,6 +153,13 @@ export class Stage {
     this.restart();
   }
 
+  /** Swap in updated ops and jump straight to the finished frame (for live flag-driven room updates). */
+  replaceFinished(ops: readonly Op[]): void {
+    this.play = new Playback(ops);
+    this.play.finish();
+    this.changed();
+  }
+
   /** Back to the start: nothing painted. */
   restart(): void {
     this.seek(0);

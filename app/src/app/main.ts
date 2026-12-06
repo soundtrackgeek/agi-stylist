@@ -1,4 +1,4 @@
-import { checkExit, createGameState, runParserCommand, type GameState, type RoomAction, type RoomExit, type RoomItem } from '../engine/adventure.ts';
+import { checkExit, createGameState, deserializeGameState, runParserCommand, serializeGameState, type GameState, type RoomAction, type RoomExit, type RoomItem } from '../engine/adventure.ts';
 import { findHotspot, type Hotspot, type SceneAnimation } from '../engine/animate.ts';
 import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoDir, type EgoState } from '../engine/ego.ts';
 import { estimateAgiBytes, execute } from '../engine/execute.ts';
@@ -17,6 +17,28 @@ type Speed = 'paint' | 'fast' | 'instant';
 const SPEEDS: Record<Speed, number> = { paint: 1, fast: 8, instant: Infinity };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const GAME_STORAGE_KEY = 'paint-quest-adventure-v1';
+
+function loadSavedGame(): GameState {
+  try {
+    return deserializeGameState(localStorage.getItem(GAME_STORAGE_KEY));
+  } catch {
+    return createGameState();
+  }
+}
+
+function saveGame(game: GameState) {
+  try {
+    if (game.inventory.size === 0 && game.flags.size === 0 && game.score === 0) {
+      localStorage.removeItem(GAME_STORAGE_KEY);
+    } else {
+      localStorage.setItem(GAME_STORAGE_KEY, serializeGameState(game));
+    }
+  } catch {
+    // ignore storage quota/privacy-mode errors
+  }
+}
 
 const state = {
   index: 0,
@@ -38,7 +60,7 @@ const state = {
   exits: [] as RoomExit[],
   items: [] as RoomItem[],
   actions: [] as RoomAction[],
-  game: createGameState() as GameState,
+  game: loadSavedGame() as GameState,
   pendingSpawn: null as { sceneId: string; x: number; y: number; dir?: EgoDir } | null,
   hoveredHotspot: undefined as Hotspot | undefined,
   walking: false,
@@ -80,8 +102,12 @@ function parseScene(scene: SceneEntry) {
   return program;
 }
 
-function compileScene(scene: SceneEntry, variant?: string): CompileResult {
-  return compileProgram(parseScene(scene), { variant, prelude: stdlibProgram() });
+function compileScene(scene: SceneEntry, variant?: string, withGameState = false): CompileResult {
+  return compileProgram(parseScene(scene), {
+    variant,
+    prelude: stdlibProgram(),
+    ...(withGameState ? { flags: state.game.flags, inventory: state.game.inventory.keys() } : {}),
+  });
 }
 
 /** The session's preferred variant, if `scene` declares it; otherwise the scene's default. */
@@ -286,7 +312,7 @@ function loadScene() {
 
   let errors: string[] = [];
   try {
-    state.result = compileScene(scene, state.variant);
+    state.result = compileScene(scene, state.variant, true);
     state.ops = state.result.ops;
     state.hotspots = state.result.hotspots;
     state.animations = state.result.animations;
@@ -797,11 +823,38 @@ function currentRoomData() {
   };
 }
 
+function refreshDynamicRoom() {
+  const scene = SCENES[state.index];
+  try {
+    const r = compileScene(scene, state.variant, true);
+    state.result = r;
+    state.ops = r.ops;
+    state.hotspots = r.hotspots;
+    state.animations = r.animations;
+    state.exits = r.exits;
+    state.items = r.items;
+    state.actions = r.actions;
+    state.finalHash = execute(state.ops).hash();
+    stage.replaceFinished(state.ops);
+    stage.animations = state.animations;
+    stage.setItems(state.items, state.game);
+    renderHotspotLayer();
+    renderEgoStatus();
+    if (state.compare) void renderCompare();
+  } catch {
+    // Keep previous frame if an edited script currently has a compile error
+  }
+}
+
 function submitParserCommand(raw: string) {
   const res = runParserCommand(raw, currentRoomData(), state.game, state.ego ?? undefined);
   if (res.reset) {
     state.game = createGameState();
     stage.setItems(state.items, state.game);
+  }
+  if (res.stateChanged) {
+    saveGame(state.game);
+    if (state.result?.dynamic) refreshDynamicRoom();
   }
   if (res.scored && res.scored > 0) playAgiChime();
   updateParserScore();
@@ -1318,6 +1371,10 @@ declare global {
         priorityHash: string;
         showingPriority: boolean;
         finalHash: string;
+        dynamic: boolean;
+        score: number;
+        flags: string[];
+        inventory: string[];
       };
     };
   }
@@ -1336,6 +1393,10 @@ window.__kq = {
     priorityHash: stage.priorityFramebuffer.hash(),
     showingPriority: stage.showPriority,
     finalHash: state.finalHash,
+    dynamic: state.result?.dynamic ?? false,
+    score: state.game.score,
+    flags: [...state.game.flags],
+    inventory: [...state.game.inventory.keys()],
   }),
 };
 

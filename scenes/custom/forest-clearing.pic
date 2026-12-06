@@ -77,10 +77,18 @@ if variant == "night" {
 
 # ---- clickable Sierra "Look" hotspots, collectible item & room exit ----
 hotspot 10, 68, 56, 150, "Ancient Oak", "A towering oak with moss-draped roots. You could easily slip behind its thick trunk."
-hotspot 52, 62, 72, 76, "Grey Boulder", "A weathered limestone boulder beside the dirt trail. Something metallic glints near its base."
+if flag("taken:brass-key") || has("brass-key") {
+  hotspot 52, 62, 72, 76, "Grey Boulder", "A weathered limestone boulder beside the dirt trail. Only damp moss remains where the brass key lay."
+} else {
+  hotspot 52, 62, 72, 76, "Grey Boulder", "A weathered limestone boulder beside the dirt trail. Something metallic glints near its base."
+}
 hotspot 100, 103, 149, 130, "Forest Pond", "Cool, clear spring water shimmers gently in the clearing. Watch your boots!"
 hotspot 108, 42, 150, 86, "Pine Grove", "Two tall evergreens sway near the northern ridge, smelling faintly of resin."
-hotspot 74, 38, 92, 60, "North Trail", "The worn dirt path winds north toward the ancient Torchlit Keep."
+if flag("gate-open") {
+  hotspot 74, 38, 92, 60, "North Trail", "The worn dirt path winds north toward the Torchlit Keep, where the portcullis now stands open."
+} else {
+  hotspot 74, 38, 92, 60, "North Trail", "The worn dirt path winds north toward the ancient Torchlit Keep."
+}
 
 item "brass-key", 62, 78, "Brass Key", "A tarnished brass key tucked beside the grey boulder.", "You reach down and scoop up the tarnished brass key!", c: yellow, points: 5
 exit 74, 40, 92, 43, "custom/torchlit-keep", 76, 158, "up"

@@ -81,6 +81,10 @@ export interface CompileOptions {
   seed?: number;
   maxOps?: number;
   maxSteps?: number;
+  /** Adventure flags currently set (readable in PicScript via `flag("...")`). */
+  flags?: Iterable<string>;
+  /** Adventure inventory item IDs currently carried (readable via `has("...")`). */
+  inventory?: Iterable<string>;
 }
 
 export interface CompileResult {
@@ -95,6 +99,8 @@ export interface CompileResult {
   exits: RoomExit[];
   items: RoomItem[];
   actions: RoomAction[];
+  /** True when the scene queried adventure state (`flag()` or `has()`), so state changes can alter its visuals. */
+  dynamic: boolean;
 }
 
 export const DEFAULT_VARIANT = 'default';
@@ -134,6 +140,7 @@ export function compileProgram(program: Program, opts: CompileOptions = {}): Com
     exits: interp.exits,
     items: interp.items,
     actions: interp.actions,
+    dynamic: interp.dynamic,
   };
 }
 
@@ -188,8 +195,11 @@ class Interpreter {
   readonly exits: RoomExit[] = [];
   readonly items: RoomItem[] = [];
   readonly actions: RoomAction[] = [];
+  dynamic = false;
   title?: string;
 
+  private readonly activeFlags: ReadonlySet<string>;
+  private readonly activeInventory: ReadonlySet<string>;
   private readonly globals: Env;
   private sceneEnv: Env;
   private rng: () => number;
@@ -218,6 +228,8 @@ class Interpreter {
     this.rng = makeRng(opts.seed ?? 1);
     this.maxOps = opts.maxOps ?? 200_000;
     this.maxSteps = opts.maxSteps ?? 5_000_000;
+    this.activeFlags = new Set(opts.flags ?? []);
+    this.activeInventory = new Set(opts.inventory ?? []);
     this.userLoc = { file: mainFile, line: 1, col: 1 };
     this.globals = new Env(undefined, true);
     this.installBuiltins();
@@ -802,6 +814,20 @@ class Interpreter {
         points,
       });
       return null;
+    });
+    def('flag', (a, n, at) => {
+      noNamed('flag', n, at);
+      arity('flag', a, 1, 1, at);
+      if (typeof a[0] !== 'string') throw new PicError('flag name must be a string', at);
+      this.dynamic = true;
+      return this.activeFlags.has(a[0]);
+    });
+    def('has', (a, n, at) => {
+      noNamed('has', n, at);
+      arity('has', a, 1, 1, at);
+      if (typeof a[0] !== 'string') throw new PicError('has item id must be a string', at);
+      this.dynamic = true;
+      return this.activeInventory.has(a[0]);
     });
     def('line', (a, n, at) => {
       noNamed('line', n, at);

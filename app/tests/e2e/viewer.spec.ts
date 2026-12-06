@@ -489,3 +489,60 @@ test.describe('KQ6 originals', () => {
     await ready(page, 'kq6/r03-c08');
   });
 });
+
+test.describe('adventure dynamic visuals', () => {
+  test('dynamic room visuals update live when adventure flags change and persist across reload', async ({ page }) => {
+    await page.goto('/#/scene/custom/starship-bridge?speed=instant');
+    await ready(page, 'custom/starship-bridge');
+    const before = await current(page);
+    expect(before.dynamic).toBe(true);
+    expect(before.score).toBe(0);
+
+    // Enable Walk mode so the Sierra text parser bar appears
+    await page.click('#ego-toggle');
+    await expect(page.locator('#parser-bar')).toBeVisible();
+
+    // Move closer to the keycard at (122, 112) by clicking near it, or take it via parser after walking right
+    // Ego starts near center (76, 138); click right side near (120, 118) and wait a moment, or check parser
+    await page.locator('#parser-input').fill('use console');
+    await page.locator('#parser-input').press('Enter');
+    await expect(page.locator('#agi-dialog-body')).toContainText('INSERT STARCON KEYCARD');
+    expect((await current(page)).hash).toBe(before.hash);
+
+    // Walk toward the keycard at (122, 112) by clicking on the stage at ~76% x, ~70% y
+    await page.click('#agi-dialog');
+    const box = (await page.locator('#stage canvas').boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.76, box.y + box.height * 0.7);
+    await page.waitForTimeout(900);
+
+    // Pick up keycard (+5 pts), then activate warp drive (+10 pts) -> live room visual redraw!
+    await page.locator('#parser-input').fill('take keycard');
+    await page.locator('#parser-input').press('Enter');
+    await expect(page.locator('#agi-dialog-body')).toContainText('keycard');
+    await page.locator('#parser-input').fill('use keycard on console');
+    await page.locator('#parser-input').press('Enter');
+    await expect(page.locator('#agi-dialog-body')).toContainText('warp drive');
+
+    const after = await current(page);
+    expect(after.score).toBe(15);
+    expect(after.flags).toContain('warp-ready');
+    expect(after.hash).not.toBe(before.hash);
+
+    // Reloading preserves saved adventure state and renders the solved warp-ready bridge
+    await page.reload();
+    await ready(page, 'custom/starship-bridge');
+    const reloaded = await current(page);
+    expect(reloaded.score).toBe(15);
+    expect(reloaded.flags).toContain('warp-ready');
+    expect(reloaded.hash).toBe(after.hash);
+
+    // Resetting clears persisted state and restores the original room visuals
+    await page.click('#ego-toggle');
+    await page.locator('#parser-input').fill('reset');
+    await page.locator('#parser-input').press('Enter');
+    const resetState = await current(page);
+    expect(resetState.score).toBe(0);
+    expect(resetState.flags).toEqual([]);
+    expect(resetState.hash).toBe(before.hash);
+  });
+});

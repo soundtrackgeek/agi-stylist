@@ -65,6 +65,44 @@ export function createGameState(): GameState {
   };
 }
 
+export function serializeGameState(game: GameState): string {
+  return JSON.stringify({
+    inventory: [...game.inventory.entries()],
+    flags: [...game.flags],
+    scored: [...game.scored],
+    score: game.score,
+  });
+}
+
+export function deserializeGameState(raw: string | null | undefined): GameState {
+  const game = createGameState();
+  if (!raw) return game;
+  try {
+    const data = JSON.parse(raw) as unknown;
+    if (!data || typeof data !== 'object') return game;
+    const obj = data as Record<string, unknown>;
+    if (Array.isArray(obj.inventory)) {
+      for (const entry of obj.inventory) {
+        if (Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string') {
+          game.inventory.set(entry[0], entry[1]);
+        }
+      }
+    }
+    if (Array.isArray(obj.flags)) {
+      for (const f of obj.flags) if (typeof f === 'string') game.flags.add(f);
+    }
+    if (Array.isArray(obj.scored)) {
+      for (const s of obj.scored) if (typeof s === 'string') game.scored.add(s);
+    }
+    if (typeof obj.score === 'number' && Number.isFinite(obj.score)) {
+      game.score = Math.max(0, Math.round(obj.score));
+    }
+  } catch {
+    return createGameState();
+  }
+  return game;
+}
+
 export function hasRequirement(game: GameState, req: string): boolean {
   return game.inventory.has(req) || game.flags.has(req);
 }
@@ -144,12 +182,17 @@ export interface ParserResult {
   message: string;
   scored?: number;
   reset?: boolean;
+  /** True when the command modified flags, inventory, or reset the game state. */
+  stateChanged?: boolean;
 }
 
 const VERB_GROUPS: Record<string, string[]> = {
   look: ['look', 'l', 'examine', 'inspect', 'x', 'check', 'view'],
   take: ['take', 'get', 'grab', 'pick', 'pickup', 'collect'],
-  open: ['open', 'unlock', 'use', 'turn', 'lift', 'raise'],
+  open: ['open', 'unlock', 'use', 'turn', 'lift', 'raise', 'insert', 'swipe', 'put', 'activate'],
+  push: ['push', 'press', 'pull', 'flip', 'toggle'],
+  talk: ['talk', 'speak', 'ask', 'greet'],
+  read: ['read'],
   inventory: ['inventory', 'inv', 'i', 'items', 'bag'],
   help: ['help', '?', 'verbs', 'commands'],
   reset: ['reset', 'restart'],
@@ -203,7 +246,7 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
   if (verb === 'help') {
     return {
       title: 'Sierra Parser Commands',
-      message: 'Try: LOOK [object], TAKE <item>, OPEN/UNLOCK/USE <object>, INV (inventory), or RESET. Walk with Arrows/WASD or click the scene.',
+      message: 'Try: LOOK [object], TAKE <item>, OPEN/UNLOCK <object>, USE <item> ON <object>, INV, or RESET. Walk with Arrows/WASD or click the scene.',
     };
   }
 
@@ -212,6 +255,7 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
       title: 'Adventure Reset',
       message: 'Your inventory, flags, and score have been reset to zero.',
       reset: true,
+      stateChanged: true,
     };
   }
 
@@ -264,7 +308,40 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
     game.flags.add(`taken:${item.id}`);
     const scored = awardPoints(game, `item:${item.id}`, item.points);
     const ptsText = scored ? ` (+${scored} pts!)` : '';
-    return { title: item.name, message: `${item.takeMessage}${ptsText}`, scored };
+    return { title: item.name, message: `${item.takeMessage}${ptsText}`, scored, stateChanged: true };
+  }
+
+  // Parse two-object idioms like "use brass key on chest" or "insert keycard in console"
+  const twoObj = /^(.+?)\s+(?:on|with|in|into)\s+(.+)$/.exec(rest);
+  const stripArticles = (s: string) => s.replace(/^(?:the|a|an)\s+/g, '').trim();
+  const explicitItem = twoObj ? stripArticles(twoObj[1]) : undefined;
+  const targetPhrase = twoObj ? stripArticles(twoObj[2]) : rest;
+
+  if (explicitItem) {
+    const carriedMatches = [...game.inventory.entries()].filter(
+      ([id, name]) => matchesName(explicitItem, name) || matchesName(explicitItem, id),
+    );
+    if (carriedMatches.length === 0) {
+      return { title: room.title, message: `You aren't carrying any "${explicitItem}".` };
+    }
+    for (const act of room.actions) {
+      const actCanon = canonicalVerb(act.verb.toLowerCase());
+      const verbMatch = verb === actCanon || rawVerb === act.verb.toLowerCase() || verb === 'open';
+      if (!verbMatch) continue;
+      if (!targetPhrase || !matchesName(targetPhrase, act.target)) continue;
+      if (act.sets && game.flags.has(act.sets)) {
+        return { title: room.title, message: 'You already did that.' };
+      }
+      if (act.requires && !carriedMatches.some(([id]) => id === act.requires)) {
+        return { title: room.title, message: `Using the ${carriedMatches[0][1]} on the ${act.target} doesn't seem to work.` };
+      }
+      if (act.sets) game.flags.add(act.sets);
+      if (act.gives) game.inventory.set(act.gives, act.givesName ?? titleCaseId(act.gives));
+      const scored = awardPoints(game, `action:${act.verb}:${act.target}`, act.points);
+      const ptsText = scored ? ` (+${scored} pts!)` : '';
+      return { title: room.title, message: `${act.message}${ptsText}`, scored, stateChanged: true };
+    }
+    return { title: room.title, message: `Using the ${carriedMatches[0][1]} on "${targetPhrase}" has no effect.` };
   }
 
   // Match scene-declared puzzle actions
@@ -272,7 +349,7 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
     const actCanon = canonicalVerb(act.verb.toLowerCase());
     const verbMatch = verb === actCanon || rawVerb === act.verb.toLowerCase();
     if (!verbMatch) continue;
-    if (!rest || !matchesName(rest, act.target)) continue;
+    if (!targetPhrase || !matchesName(targetPhrase, act.target)) continue;
     if (act.sets && game.flags.has(act.sets)) {
       return { title: room.title, message: 'You already did that.' };
     }
@@ -283,7 +360,7 @@ export function runParserCommand(rawInput: string, room: RoomData, game: GameSta
     if (act.gives) game.inventory.set(act.gives, act.givesName ?? titleCaseId(act.gives));
     const scored = awardPoints(game, `action:${act.verb}:${act.target}`, act.points);
     const ptsText = scored ? ` (+${scored} pts!)` : '';
-    return { title: room.title, message: `${act.message}${ptsText}`, scored };
+    return { title: room.title, message: `${act.message}${ptsText}`, scored, stateChanged: true };
   }
 
   return { title: 'Parser', message: `You try to "${rawInput.trim()}", but nothing happens. (Type "help" for commands.)` };

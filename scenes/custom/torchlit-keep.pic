@@ -56,19 +56,47 @@ line 91, 106, 101, 167
 color black
 outline carpet
 
-# ---- central arched doorway with iron portcullis ----
+# ---- central arched doorway with iron portcullis (raises when "gate-open" is set!) ----
 let gate = lancet(80, 44, 16, 106, 26)
-color black
-polygon gate
-color darkgrey
-for gx in [69, 75, 80, 85, 91] {
-  line gx, 52, gx, 106
+if flag("gate-open") {
+  # Glowing cavern passage revealed beyond the raised portcullis
+  color blue
+  polygon gate
+  color darkgrey
+  polygon 66, 106, 72, 84, 88, 84, 94, 106
+  color cyan
+  polygon 73, 86, 76, 70, 79, 86
+  color lightcyan
+  line 76, 72, 76, 85
+  color magenta
+  polygon 81, 86, 84, 74, 87, 86
+  color lightmagenta
+  line 84, 76, 84, 85
+  # Raised portcullis teeth tucked cleanly inside the top of the archway
+  color darkgrey
+  line 70, 54, 70, 58
+  line 75, 50, 75, 58
+  line 80, 48, 80, 58
+  line 85, 50, 85, 58
+  line 90, 54, 90, 58
+  line 68, 56, 92, 56
+  color black
+  outline gate
+  animate "twinkle", 76, 70, c: lightcyan
+  animate "twinkle", 84, 74, c: lightmagenta
+} else {
+  color black
+  polygon gate
+  color darkgrey
+  for gx in [69, 75, 80, 85, 91] {
+    line gx, 52, gx, 106
+  }
+  for gy in [64, 78, 92] {
+    line 65, gy, 95, gy
+  }
+  color black
+  outline gate
 }
-for gy in [64, 78, 92] {
-  line 65, gy, 95, gy
-}
-color black
-outline gate
 
 # ---- royal tapestry on the left back wall ----
 color blue
@@ -104,17 +132,36 @@ fn wall_torch(x, y) {
 wall_torch 58, 58
 wall_torch 102, 58
 
-# ---- locked wooden chest on the right side (base y = 114 → priority 10) ----
+# ---- wooden chest on the right side (base y = 114 → priority 10; opens when "chest-open" is set!) ----
 priority priority_at(114)
-color brown
-rect 106, 102, 124, 114
-color red
-rect 107, 103, 123, 106
-color yellow
-rect 114, 106, 116, 109
-color black
-line 106, 102, 124, 102, 124, 114, 106, 114, 106, 102
-line 106, 107, 124, 107
+if flag("chest-open") {
+  # Raised oak lid with crimson lining
+  color brown
+  polygon 106, 102, 108, 95, 122, 95, 124, 102
+  color red
+  rect 108, 97, 122, 101
+  # Dark empty interior + lower oak chest body
+  color black
+  rect 107, 102, 123, 106
+  color brown
+  rect 106, 106, 124, 114
+  color yellow
+  rect 114, 106, 116, 107
+  color black
+  outline 106, 102, 108, 95, 122, 95, 124, 102
+  line 106, 102, 124, 102, 124, 114, 106, 114, 106, 102
+  line 106, 106, 124, 106
+} else {
+  color brown
+  rect 106, 102, 124, 114
+  color red
+  rect 107, 103, 123, 106
+  color yellow
+  rect 114, 106, 116, 109
+  color black
+  line 106, 102, 124, 102, 124, 114, 106, 114, 106, 102
+  line 106, 107, 124, 107
+}
 nopriority
 
 # ---- foreground stone pillars (base y = 148 → priority 13, Ego walks behind them!) ----
@@ -154,11 +201,19 @@ if variant == "dark" {
 }
 
 # ---- clickable Sierra "Look" hotspots, puzzles & room exits ----
-hotspot 64, 44, 96, 106, "Iron Portcullis", "Heavy rusted iron bars seal the northern corridor. A heavy padlock holds it fast."
+if flag("gate-open") {
+  hotspot 64, 44, 96, 106, "Open Archway", "The rusted portcullis is raised high! Beyond the arch, shimmering crystal light beckons from the Crystal Vault."
+} else {
+  hotspot 64, 44, 96, 106, "Iron Portcullis", "Heavy rusted iron bars seal the northern corridor. A heavy padlock holds it fast."
+}
 hotspot 38, 44, 54, 82, "Royal Tapestry", "Woven in deep blue and gold thread, it bears the faded crest of Daventry."
 hotspot 52, 48, 64, 70, "Wall Torch", "Pitch-soaked pine crackles in an iron sconce, throwing dancing shadows across the flagstones."
 hotspot 96, 48, 108, 70, "Wall Torch", "The twin sconce burns steadily. Its warm glow keeps the damp castle chill at bay."
-hotspot 105, 101, 125, 115, "Ironbound Chest", "A sturdy oak chest clasped with tarnished brass. It looks like it takes a brass key."
+if flag("chest-open") {
+  hotspot 105, 95, 125, 115, "Open Chest", "The oak chest stands wide open, its brass clasp sprung and its crimson lining empty."
+} else {
+  hotspot 105, 101, 125, 115, "Ironbound Chest", "A sturdy oak chest clasped with tarnished brass. It looks like it takes a brass key."
+}
 hotspot 17, 12, 29, 149, "Stone Pillar", "A massive carved column supporting the vaulted keep ceiling."
 hotspot 130, 12, 142, 149, "Stone Pillar", "A massive carved column supporting the vaulted keep ceiling."
 
