@@ -102,6 +102,9 @@ All drawing uses the **current colour**, set with `color`.
 | `priority_at(y)` | return the AGI v2 priority band (`4-14`) for screen row `y` |
 | `animate kind, x, y [, w, h] [, c: col]` | live viewer animation: `"torch"` (flickering flame), `"water"` (shimmering ripples over water pixels in `w×h`), `"twinkle"` (sparkling star/firefly), or `"smoke"` (rising wisp) |
 | `hotspot x1,y1, x2,y2, "Name", "Desc"` | clickable region that opens a classic Sierra AGI "Look" dialog in the viewer |
+| `exit x1,y1, x2,y2, "scene/id", sx,sy [, dir]` | room exit zone for walkable Ego; optional `requires: "flag"`, `blocked: "msg"` |
+| `item "id", x,y, "Name", "Desc", "Take msg"` | collectible pickup rendered with a sparkle; optional `c: col`, `points: n`, `requires: "flag"` |
+| `action "verb", "target", "msg"` | parser puzzle rule; optional `requires:`, `missing:`, `gives:`, `gives_name:`, `sets:`, `points:` |
 | `line x,y  x,y ...` | polyline through the points; a single point plots one pixel. Accepts lists of points too: `line pts` |
 | `stroke x,y  x,y ...` | like `line`, but the parts that leave the picture are clipped away (silently) instead of being bent onto the edge. Use it for lines meant to run off-screen, e.g. `stroke arc(...)`. A single point draws a dot (nothing if it is off the picture) |
 | `outline x,y  x,y  x,y ...` | closed polyline (back to the first point). Edges running off the picture are clipped, not clamped, so it is the right way to outline a shape that runs off-screen |

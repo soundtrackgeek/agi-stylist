@@ -125,6 +125,12 @@
           <span id="progress"></span>
           <span id="stats"></span>
         </div>
+        <form id="parser-bar" autocomplete="off" hidden>
+          <span class="parser-prompt">&gt;</span>
+          <input id="parser-input" type="text" placeholder="look, take key, open chest, inv, help…" aria-label="Adventure parser command" />
+          <span id="parser-score">Score: 0</span>
+          <button id="parser-inv" type="button" title="Show inventory">inv</button>
+        </form>
         <div id="compare" hidden>
           <figure><canvas id="cmp-original" width="320" height="168"></canvas><figcaption>original</figcaption></figure>
           <figure><canvas id="cmp-rendered" width="320" height="168"></canvas><figcaption>rendered</figcaption></figure>

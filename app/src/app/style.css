@@ -94,10 +94,25 @@ canvas { touch-action: auto !important; }
 .hotspot-box {
   position: absolute; border: 2px dashed var(--yellow); background: rgba(255, 255, 85, 0.1);
 }
+.hotspot-box.exit-box { border-color: #55ffff; background: rgba(85, 255, 255, 0.12); }
+.hotspot-box.exit-box span { color: #55ffff; }
 .hotspot-box span {
   position: absolute; top: 0; left: 0; padding: 1px 4px; background: rgba(0, 0, 0, 0.8);
   color: var(--yellow); font-size: 12px; line-height: 14px; white-space: nowrap;
 }
+/* Classic Sierra AGI text parser prompt below the stage when walking/playing */
+#parser-bar {
+  display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 8px;
+  background: var(--black); border: 2px solid var(--grey); font-family: 'IBM BIOS', monospace;
+}
+.parser-prompt { color: var(--bright); }
+#parser-input {
+  flex: 1; min-width: 0; background: var(--black); color: var(--bright); border: 0; outline: none;
+  font: inherit; padding: 2px 0;
+}
+#parser-input::placeholder { color: var(--dark-grey); }
+#parser-score { color: var(--yellow); white-space: nowrap; font-size: 14px; }
+#parser-inv { height: 24px; padding: 0 8px; font-size: 14px; line-height: 14px; }
 /* Classic Sierra AGI message box: white window, inset red rule, black IBM BIOS text */
 #agi-dialog {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4;

@@ -1,0 +1,108 @@
+# Crystal Vault: finale room of the playable 3-room Sierra AGI mini-quest.
+# Features sparkling crystal clusters, an underground glowing stream, priority stalagmites,
+# and the collectible Golden Crown of Daventry on the central stone pedestal.
+scene "Crystal Vault"
+variants glow, deep
+
+# ---- dark cavern backdrop ----
+color black
+rect 0, 0, 159, 167
+
+# Cavern back wall dome (dark blue/grey stone)
+color blue
+polygon 0, 26, 28, 10, 80, 4, 132, 10, 159, 26, 159, 108, 0, 108
+color darkgrey
+polygon 0, 42, 24, 24, 56, 16, 104, 16, 136, 24, 159, 42, 159, 108, 0, 108
+color black
+# Hanging stalactites across the cavern ceiling
+for s in [[18, 28], [44, 22], [72, 18], [94, 20], [120, 24], [144, 30]] {
+  polygon s[0] - 5, 0, s[0] + 5, 0, s[0], s[1]
+}
+
+# Cavern floor
+color darkgrey
+polygon 0, 108, 159, 108, 159, 167, 0, 167
+color lightgrey
+polygon 36, 108, 124, 108, 148, 167, 12, 167
+color black
+line 0, 108, 159, 108
+
+# ---- subterranean luminous pool on the left (priority 3 = water) ----
+priority 3
+pond 26, 132, 24, 14, seed: 7, c: blue, ripple: lightcyan
+nopriority
+animate "water", 2, 120, 48, 24
+
+# ---- glowing crystal cluster helper ----
+fn crystal_cluster(cx, by, s, main_c, hi_c) {
+  color main_c
+  polygon cx - 4 * s, by, cx - 2 * s, by - 16 * s, cx + 1 * s, by
+  polygon cx - 1 * s, by, cx + 2 * s, by - 22 * s, cx + 5 * s, by
+  polygon cx + 3 * s, by, cx + 6 * s, by - 12 * s, cx + 8 * s, by
+  color hi_c
+  line cx - 2 * s, by - 15 * s, cx - 1 * s, by - 2 * s
+  line cx + 2 * s, by - 21 * s, cx + 2 * s, by - 2 * s
+  color black
+  outline cx - 4 * s, by, cx - 2 * s, by - 16 * s, cx + 1 * s, by
+  outline cx - 1 * s, by, cx + 2 * s, by - 22 * s, cx + 5 * s, by
+}
+
+# Far crystal clusters along the cavern wall
+crystal_cluster 28, 104, 1.0, cyan, lightcyan
+crystal_cluster 128, 106, 1.1, magenta, lightmagenta
+animate "twinkle", 30, 84, c: lightcyan
+animate "twinkle", 130, 84, c: lightmagenta
+animate "twinkle", 80, 68, c: yellow
+
+# ---- central stone treasure pedestal (base y = 118 → priority 10) ----
+priority priority_at(118)
+color lightgrey
+rect 68, 100, 92, 118
+color white
+rect 66, 97, 94, 100
+color darkgrey
+rect 84, 101, 91, 117
+color black
+line 66, 97, 94, 97, 94, 100, 66, 100, 66, 97
+line 68, 100, 92, 100, 92, 118, 68, 118, 68, 100
+nopriority
+
+# ---- foreground crystal stalagmites (base y = 156 → priority 14, Ego walks behind them!) ----
+priority priority_at(156)
+crystal_cluster 136, 156, 1.25, cyan, lightcyan
+animate "twinkle", 138, 130, c: lightcyan
+nopriority
+
+# ---- invisible AGI control lines ----
+nocolor
+priority 0
+# Back cavern wall + pedestal footprint + foreground crystal base
+line 0, 108, 159, 108
+line 67, 118, 93, 118
+line 130, 156, 146, 156
+# South exit trigger back to the Torchlit Keep (2 = green)
+priority 2
+line 60, 165, 100, 165
+nopriority
+
+if variant == "deep" {
+  remap {
+    lightgrey: darkgrey,
+    darkgrey: blue,
+    white: lightcyan,
+    cyan: blue,
+    magenta: red
+  }
+}
+
+# ---- clickable hotspots, collectible Golden Crown & south exit ----
+hotspot 66, 92, 94, 118, "Stone Pedestal", "An ancient carved marble dais set at the heart of the vault."
+hotspot 18, 76, 40, 106, "Cyan Crystals", "Translucent quartz spires humming softly with subterranean magic."
+hotspot 120, 76, 142, 108, "Amethyst Spires", "Deep violet crystal shards pulsing gently in the cavern gloom."
+hotspot 2, 118, 52, 146, "Underground Pool", "Dark mineral water glows faintly from the crystals above."
+hotspot 128, 124, 148, 158, "Foreground Crystal", "A jagged formation tall enough to hide behind."
+
+item "golden-crown", 80, 96, "Golden Crown", "The fabled Golden Crown of Daventry gleams atop the pedestal!", "You lift the Golden Crown of Daventry! Victory is yours — quest complete!", c: yellow, points: 5
+exit 54, 165, 106, 167, "custom/torchlit-keep", 76, 114, "down"
+
+frame

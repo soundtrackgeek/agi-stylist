@@ -1,5 +1,7 @@
+import type { RoomAction, RoomExit, RoomItem } from '../engine/adventure.ts';
 import type { AnimationKind, Hotspot, SceneAnimation } from '../engine/animate.ts';
 import { MAX_TEXTURE, type PenShape } from '../engine/brush.ts';
+import type { EgoDir } from '../engine/ego.ts';
 import { PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op, SourceRef } from '../engine/ops.ts';
 import { COLOR_ALIASES, COLOR_NAMES, priorityForY } from '../engine/palette.ts';
@@ -90,6 +92,9 @@ export interface CompileResult {
   logs: string[];
   hotspots: Hotspot[];
   animations: SceneAnimation[];
+  exits: RoomExit[];
+  items: RoomItem[];
+  actions: RoomAction[];
 }
 
 export const DEFAULT_VARIANT = 'default';
@@ -126,6 +131,9 @@ export function compileProgram(program: Program, opts: CompileOptions = {}): Com
     logs: interp.logs,
     hotspots: interp.hotspots,
     animations: interp.animations,
+    exits: interp.exits,
+    items: interp.items,
+    actions: interp.actions,
   };
 }
 
@@ -177,6 +185,9 @@ class Interpreter {
   readonly logs: string[] = [];
   readonly hotspots: Hotspot[] = [];
   readonly animations: SceneAnimation[] = [];
+  readonly exits: RoomExit[] = [];
+  readonly items: RoomItem[] = [];
+  readonly actions: RoomAction[] = [];
   title?: string;
 
   private readonly globals: Env;
@@ -699,6 +710,97 @@ class Interpreter {
       const cRaw = n.c ?? n.color;
       const color = cRaw !== undefined ? this.color(cRaw, at) : undefined;
       this.animations.push({ kind: kind as AnimationKind, x, y, w, h, color });
+      return null;
+    });
+    def('exit', (a, n, at) => {
+      arity('exit', a, 7, 8, at);
+      for (const k of Object.keys(n)) {
+        if (k !== 'requires' && k !== 'blocked') throw new PicError(`exit has no named argument '${k}'`, at);
+      }
+      const rx1 = Math.round(this.num(a[0], at, 'exit x1'));
+      const ry1 = Math.round(this.num(a[1], at, 'exit y1'));
+      const rx2 = Math.round(this.num(a[2], at, 'exit x2'));
+      const ry2 = Math.round(this.num(a[3], at, 'exit y2'));
+      if (typeof a[4] !== 'string') throw new PicError('exit target scene id must be a string', at);
+      const spawnX = Math.round(this.num(a[5], at, 'exit spawnX'));
+      const spawnY = Math.round(this.num(a[6], at, 'exit spawnY'));
+      let dir: EgoDir | undefined;
+      if (a[7] !== undefined) {
+        if (a[7] !== 'up' && a[7] !== 'down' && a[7] !== 'left' && a[7] !== 'right') {
+          throw new PicError(`exit direction must be "up", "down", "left" or "right" (got ${show(a[7])})`, at);
+        }
+        dir = a[7];
+      }
+      if (n.requires !== undefined && typeof n.requires !== 'string') throw new PicError('exit requires must be a string', at);
+      if (n.blocked !== undefined && typeof n.blocked !== 'string') throw new PicError('exit blocked message must be a string', at);
+      this.exits.push({
+        x1: Math.max(0, Math.min(PIC_WIDTH - 1, Math.min(rx1, rx2))),
+        y1: Math.max(0, Math.min(PIC_HEIGHT - 1, Math.min(ry1, ry2))),
+        x2: Math.max(0, Math.min(PIC_WIDTH - 1, Math.max(rx1, rx2))),
+        y2: Math.max(0, Math.min(PIC_HEIGHT - 1, Math.max(ry1, ry2))),
+        target: a[4],
+        spawnX,
+        spawnY,
+        dir,
+        requires: n.requires as string | undefined,
+        blocked: n.blocked as string | undefined,
+      });
+      return null;
+    });
+    def('item', (a, n, at) => {
+      arity('item', a, 6, 6, at);
+      for (const k of Object.keys(n)) {
+        if (k !== 'c' && k !== 'color' && k !== 'points' && k !== 'requires') {
+          throw new PicError(`item has no named argument '${k}'`, at);
+        }
+      }
+      if (typeof a[0] !== 'string' || typeof a[3] !== 'string' || typeof a[4] !== 'string' || typeof a[5] !== 'string') {
+        throw new PicError('item id, name, description and take message must be strings', at);
+      }
+      const x = Math.round(this.num(a[1], at, 'item x'));
+      const y = Math.round(this.num(a[2], at, 'item y'));
+      const cRaw = n.c ?? n.color;
+      const color = cRaw !== undefined ? this.color(cRaw, at) : 14;
+      const points = n.points !== undefined ? Math.round(this.num(n.points, at, 'item points')) : 0;
+      if (n.requires !== undefined && typeof n.requires !== 'string') throw new PicError('item requires must be a string', at);
+      this.items.push({
+        id: a[0],
+        x: Math.max(0, Math.min(PIC_WIDTH - 1, x)),
+        y: Math.max(0, Math.min(PIC_HEIGHT - 1, y)),
+        name: a[3],
+        description: a[4],
+        takeMessage: a[5],
+        color,
+        points,
+        requires: n.requires as string | undefined,
+      });
+      return null;
+    });
+    def('action', (a, n, at) => {
+      arity('action', a, 3, 3, at);
+      for (const k of Object.keys(n)) {
+        if (k !== 'requires' && k !== 'missing' && k !== 'gives' && k !== 'gives_name' && k !== 'sets' && k !== 'points') {
+          throw new PicError(`action has no named argument '${k}'`, at);
+        }
+      }
+      if (typeof a[0] !== 'string' || typeof a[1] !== 'string' || typeof a[2] !== 'string') {
+        throw new PicError('action verb, target and message must be strings', at);
+      }
+      for (const k of ['requires', 'missing', 'gives', 'gives_name', 'sets'] as const) {
+        if (n[k] !== undefined && typeof n[k] !== 'string') throw new PicError(`action ${k} must be a string`, at);
+      }
+      const points = n.points !== undefined ? Math.round(this.num(n.points, at, 'action points')) : 0;
+      this.actions.push({
+        verb: a[0],
+        target: a[1],
+        message: a[2],
+        requires: n.requires as string | undefined,
+        missing: n.missing as string | undefined,
+        gives: n.gives as string | undefined,
+        givesName: n.gives_name as string | undefined,
+        sets: n.sets as string | undefined,
+        points,
+      });
       return null;
     });
     def('line', (a, n, at) => {

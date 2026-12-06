@@ -1,5 +1,6 @@
+import { checkExit, createGameState, runParserCommand, type GameState, type RoomAction, type RoomExit, type RoomItem } from '../engine/adventure.ts';
 import { findHotspot, type Hotspot, type SceneAnimation } from '../engine/animate.ts';
-import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoState } from '../engine/ego.ts';
+import { createEgo, EGO_WIDTH, egoPriority, moveEgo, type EgoDir, type EgoState } from '../engine/ego.ts';
 import { estimateAgiBytes, execute } from '../engine/execute.ts';
 import { Framebuffer, PIC_HEIGHT, PIC_WIDTH } from '../engine/framebuffer.ts';
 import type { Op } from '../engine/ops.ts';
@@ -34,6 +35,11 @@ const state = {
   animateEnabled: true,
   hotspots: [] as Hotspot[],
   animations: [] as SceneAnimation[],
+  exits: [] as RoomExit[],
+  items: [] as RoomItem[],
+  actions: [] as RoomAction[],
+  game: createGameState() as GameState,
+  pendingSpawn: null as { sceneId: string; x: number; y: number; dir?: EgoDir } | null,
   hoveredHotspot: undefined as Hotspot | undefined,
   walking: false,
   ego: null as EgoState | null,
@@ -284,6 +290,9 @@ function loadScene() {
     state.ops = state.result.ops;
     state.hotspots = state.result.hotspots;
     state.animations = state.result.animations;
+    state.exits = state.result.exits;
+    state.items = state.result.items;
+    state.actions = state.result.actions;
   } catch (e) {
     if (!(e instanceof PicError)) throw e;
     errors = [e.message];
@@ -291,6 +300,9 @@ function loadScene() {
     state.ops = [];
     state.hotspots = [];
     state.animations = [];
+    state.exits = [];
+    state.items = [];
+    state.actions = [];
     const el = $('source').querySelector<HTMLElement>(`.ln[data-n="${e.loc.line}"]`);
     el?.classList.add('current');
   }
@@ -319,11 +331,18 @@ function loadScene() {
   stage.load(state.ops);
   stage.animations = state.animations;
   stage.animateEnabled = state.animateEnabled;
+  stage.setItems(state.items, state.game);
   hideAgiDialog();
   state.hoveredHotspot = undefined;
   $('stage').classList.remove('inspectable');
   renderHotspotLayer();
-  if (state.walking) setWalking(false);
+  if (state.pendingSpawn && state.pendingSpawn.sceneId === scene.id) {
+    const sp = state.pendingSpawn;
+    state.pendingSpawn = null;
+    setWalking(true, sp);
+  } else if (state.walking) {
+    setWalking(false);
+  }
   if (state.picker) clearPickedPoints();
   if (stage.delaysIgnored) {
     $('messages').insertAdjacentHTML('beforeend', `<div class="warning">⚠ too much to hold back for delay blocks: this scene plays in script order</div>`);
@@ -708,7 +727,7 @@ function hideAgiDialog() {
 
 function renderHotspotLayer() {
   const layer = $('hotspot-layer');
-  layer.hidden = !state.showHotspots || state.hotspots.length === 0;
+  layer.hidden = !state.showHotspots || (state.hotspots.length === 0 && state.exits.length === 0);
   layer.innerHTML = '';
   if (layer.hidden) return;
   for (const h of state.hotspots) {
@@ -723,6 +742,71 @@ function renderHotspotLayer() {
     div.append(label);
     layer.append(div);
   }
+  for (const ex of state.exits) {
+    const div = document.createElement('div');
+    div.className = 'hotspot-box exit-box';
+    div.style.left = `${(ex.x1 / PIC_WIDTH) * 100}%`;
+    div.style.top = `${(ex.y1 / PIC_HEIGHT) * 100}%`;
+    div.style.width = `${((ex.x2 - ex.x1 + 1) / PIC_WIDTH) * 100}%`;
+    div.style.height = `${((ex.y2 - ex.y1 + 1) / PIC_HEIGHT) * 100}%`;
+    const label = document.createElement('span');
+    label.textContent = `Exit → ${ex.target}`;
+    div.append(label);
+    layer.append(div);
+  }
+}
+
+let audioCtx: AudioContext | null = null;
+function playAgiChime() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    audioCtx ??= new Ctx();
+    if (audioCtx.state === 'suspended') void audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const osc = audioCtx!.createOscillator();
+      const gain = audioCtx!.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, now + i * 0.085);
+      gain.gain.setValueAtTime(0.05, now + i * 0.085);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.085 + 0.14);
+      osc.connect(gain);
+      gain.connect(audioCtx!.destination);
+      osc.start(now + i * 0.085);
+      osc.stop(now + i * 0.085 + 0.15);
+    });
+  } catch {
+    // ignore audio failures in headless/restricted browsers
+  }
+}
+
+function updateParserScore() {
+  $('parser-score').textContent = `Score: ${state.game.score}`;
+}
+
+function currentRoomData() {
+  const scene = SCENES[state.index];
+  return {
+    title: state.result?.title ?? scene.name,
+    hotspots: state.hotspots,
+    exits: state.exits,
+    items: state.items,
+    actions: state.actions,
+  };
+}
+
+function submitParserCommand(raw: string) {
+  const res = runParserCommand(raw, currentRoomData(), state.game, state.ego ?? undefined);
+  if (res.reset) {
+    state.game = createGameState();
+    stage.setItems(state.items, state.game);
+  }
+  if (res.scored && res.scored > 0) playAgiChime();
+  updateParserScore();
+  stage.invalidate();
+  showAgiDialog(res.title, res.message);
 }
 
 /** Find a hotspot at Ego's position or within a short reach around Ego (for pressing 'l' while walking). */
@@ -871,27 +955,48 @@ function stepWalkLoop() {
   }
 
   if (dx !== 0 || dy !== 0) {
-    const next = moveEgo(state.ego, stage.priorityFramebuffer, dx, dy);
+    const prev = state.ego;
+    const next = moveEgo(prev, stage.priorityFramebuffer, dx, dy);
     if (next.blocked && state.walkTarget) {
       // Try sliding along one axis when click-walking around an obstacle
-      const tryX = dx !== 0 ? moveEgo(state.ego, stage.priorityFramebuffer, dx, 0) : next;
-      const tryY = dy !== 0 ? moveEgo(state.ego, stage.priorityFramebuffer, 0, dy) : next;
+      const tryX = dx !== 0 ? moveEgo(prev, stage.priorityFramebuffer, dx, 0) : next;
+      const tryY = dy !== 0 ? moveEgo(prev, stage.priorityFramebuffer, 0, dy) : next;
       state.ego = !tryX.blocked ? tryX : !tryY.blocked ? tryY : next;
       if (state.ego.blocked) state.walkTarget = null;
     } else {
       state.ego = next;
+    }
+    // Check room exits when Ego actually moved
+    if (state.ego.x !== prev.x || state.ego.y !== prev.y) {
+      const ex = checkExit(state.exits, state.ego, state.game);
+      if (ex?.kind === 'blocked') {
+        state.ego = { ...prev, dir: state.ego.dir, blocked: 'barrier' };
+        state.walkTarget = null;
+        heldKeys.clear();
+        showAgiDialog(currentRoomData().title, ex.message);
+      } else if (ex?.kind === 'transition') {
+        const idx = SCENES.findIndex((s) => s.id === ex.exit.target);
+        if (idx >= 0) {
+          state.walkTarget = null;
+          heldKeys.clear();
+          state.pendingSpawn = { sceneId: ex.exit.target, x: ex.exit.spawnX, y: ex.exit.spawnY, dir: ex.exit.dir };
+          navigate(idx);
+          return;
+        }
+      }
     }
     stage.ego = state.ego;
     renderEgoStatus();
   }
 }
 
-function setWalking(on: boolean) {
+function setWalking(on: boolean, spawn?: { x: number; y: number; dir?: EgoDir }) {
   if (on && state.picker) setPicker(false);
   state.walking = on;
   heldKeys.clear();
   state.walkTarget = null;
   $('ego-toggle').setAttribute('aria-pressed', String(on));
+  $('parser-bar').hidden = !on;
   if (walkTimer !== undefined) {
     clearInterval(walkTimer);
     walkTimer = undefined;
@@ -904,11 +1009,44 @@ function setWalking(on: boolean) {
   }
   if (state.awaitingRasterize) rasterize(false);
   if (!stage.done) stage.finish();
-  state.ego = createEgo(stage.priorityFramebuffer);
+  state.ego = createEgo(stage.priorityFramebuffer, spawn?.x, spawn?.y);
+  if (spawn?.dir) state.ego.dir = spawn.dir;
   stage.ego = state.ego;
+  updateParserScore();
   renderEgoStatus();
   walkTimer = window.setInterval(stepWalkLoop, 55);
 }
+
+const parserHistory: string[] = [];
+let parserHistIdx = -1;
+$<HTMLFormElement>('parser-bar').onsubmit = (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>('parser-input');
+  const cmd = input.value.trim();
+  if (!cmd) return;
+  parserHistory.push(cmd);
+  parserHistIdx = parserHistory.length;
+  input.value = '';
+  submitParserCommand(cmd);
+  input.blur();
+};
+$('parser-input').addEventListener('keydown', (e) => {
+  const input = e.target as HTMLInputElement;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    input.blur();
+    $('stage').focus({ preventScroll: true });
+  } else if (e.key === 'ArrowUp' && parserHistory.length) {
+    e.preventDefault();
+    parserHistIdx = Math.max(0, parserHistIdx - 1);
+    input.value = parserHistory[parserHistIdx] ?? '';
+  } else if (e.key === 'ArrowDown' && parserHistory.length) {
+    e.preventDefault();
+    parserHistIdx = Math.min(parserHistory.length, parserHistIdx + 1);
+    input.value = parserHistory[parserHistIdx] ?? '';
+  }
+});
+$('parser-inv').onclick = () => submitParserCommand('inventory');
 
 $('ego-toggle').onclick = () => {
   openPopover(null);
@@ -1120,6 +1258,12 @@ window.addEventListener('keydown', (e) => {
       const near = hotspotNearEgo();
       if (near) showAgiDialog(near.name, near.description);
       else showAgiDialog('Look', 'You see nothing unusual right here.');
+      return;
+    }
+    if (e.key === '/' || e.key === 'Enter') {
+      e.preventDefault();
+      heldKeys.clear();
+      $('parser-input').focus();
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || low === 'w' || low === 'a' || low === 's' || low === 'd') {

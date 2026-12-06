@@ -153,13 +153,19 @@ if variant == "dark" {
   animate "twinkle", 46, 60, c: yellow
 }
 
-# ---- clickable Sierra "Look" hotspots ----
-hotspot 64, 44, 96, 106, "Iron Portcullis", "Heavy rusted iron bars seal the northern corridor. A faint draft whistles from the darkness beyond."
+# ---- clickable Sierra "Look" hotspots, puzzles & room exits ----
+hotspot 64, 44, 96, 106, "Iron Portcullis", "Heavy rusted iron bars seal the northern corridor. A heavy padlock holds it fast."
 hotspot 38, 44, 54, 82, "Royal Tapestry", "Woven in deep blue and gold thread, it bears the faded crest of Daventry."
 hotspot 52, 48, 64, 70, "Wall Torch", "Pitch-soaked pine crackles in an iron sconce, throwing dancing shadows across the flagstones."
 hotspot 96, 48, 108, 70, "Wall Torch", "The twin sconce burns steadily. Its warm glow keeps the damp castle chill at bay."
-hotspot 105, 101, 125, 115, "Ironbound Chest", "A sturdy oak chest clasped with tarnished brass. It is locked tight."
+hotspot 105, 101, 125, 115, "Ironbound Chest", "A sturdy oak chest clasped with tarnished brass. It looks like it takes a brass key."
 hotspot 17, 12, 29, 149, "Stone Pillar", "A massive carved column supporting the vaulted keep ceiling."
 hotspot 130, 12, 142, 149, "Stone Pillar", "A massive carved column supporting the vaulted keep ceiling."
+
+action "open", "chest", "The brass key turns with a heavy clunk! Inside you find an Iron Gate Key!", requires: "brass-key", missing: "The oak chest is locked tight. Perhaps there is a brass key outside in the forest clearing.", gives: "gate-key", gives_name: "Iron Gate Key", sets: "chest-open", points: 5
+action "unlock", "gate", "With a shriek of rusty iron, the portcullis rises! The passage north to the Crystal Vault is open!", requires: "gate-key", missing: "The iron portcullis is padlocked shut. You'll need a gate key.", sets: "gate-open", points: 5
+
+exit 54, 165, 105, 167, "custom/forest-clearing", 79, 48, "down"
+exit 66, 108, 94, 111, "custom/crystal-vault", 76, 158, "up", requires: "gate-open", blocked: "The iron portcullis is locked tight. Try unlocking the gate once you find its key."
 
 frame
